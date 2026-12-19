@@ -2,6 +2,7 @@ import {
   registerUser,
   loginUser,
   changePassword,
+  getMe,
 } from "../service/AuthService.js";
 import asyncHandler from "../utils/asyncHandler.js";
 import { sessionCreate, sessionDestroy } from "../utils/sessionHelper.js";
@@ -108,5 +109,20 @@ export const changeUserPassword = asyncHandler(async (req, res, next) => {
   return res.status(200).json({
     success: true,
     message: "Password changed successfully",
+  });
+});
+
+export const getCurrentUser = asyncHandler(async (req, res, next) => {
+  if (!req.session.userId) {
+    res.status(401);
+    throw new Error("User not authenticated");
+  }
+
+  const user = await getMe(req.session.userId);
+
+  return res.status(200).json({
+    success: true,
+    message: "Current user retrieved successfully",
+    data: user,
   });
 });

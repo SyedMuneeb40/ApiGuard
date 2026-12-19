@@ -1,6 +1,7 @@
 import User from "../collection/user.js";
 import ApiError from "../utils/ApiError.js";
 import bcrypt from "bcrypt";
+import mongoose from "mongoose";
 
 async function hashedPassword(password) {
   const salt = 10;
@@ -83,4 +84,22 @@ export const changePassword = async ({ email, oldpass, newpass }) => {
   user.password = hashedNewPassword;
   await user.save();
   return true;
+};
+
+export const getMe = async (userId) => {
+  if (userId === undefined || userId === null || userId === "") {
+    throw new ApiError(400, "User ID is required");
+  }
+
+  if (!mongoose.Types.ObjectId.isValid(userId)) {
+    throw new ApiError(400, "Invalid User ID");
+  }
+
+  const user = await User.findById(userId).select("-password"); // Exclude password from the result
+
+  if (!user) {
+    throw new ApiError(404, "User not found");
+  }
+
+  return user;
 };
