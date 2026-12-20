@@ -9,7 +9,7 @@ async function hashedPassword(password) {
   return hashedPassword;
 }
 
-function dataValidation(data) {
+export default function dataValidation(data) {
   if (data === undefined || data === null || data === "") {
     throw new ApiError(400, `${data} is required`);
   }

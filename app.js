@@ -6,6 +6,7 @@ import mongooseStore from "connect-mongo";
 import { dbConnect } from "../ApiGuard/server/config/dbConfig.js";
 import globalErrorHandler from "../ApiGuard/server/middleware/globalErrorHanlder.js";
 import authRouter from "../ApiGuard/server/routes/authRoute.js";
+import projectRouter from "../ApiGuard/server/routes/projectRoute.js";
 
 const app = express();
 
@@ -43,6 +44,7 @@ app.get("/api/health", (req, res) => {
 });
 
 app.use("/api/auth", authRouter); // Use the authRouter for authentication routes
+app.use("/api/projects", projectRouter); // Use the projectRouter for project routes
 
 app.use(globalErrorHandler); // Global error handler middleware and place it before the All routes to catch errors from all routes
 
