@@ -1,6 +1,15 @@
 import mongoose from "mongoose";
 import Project from "./project.js";
 
+export const COMMON_API_KEY_HEADERS = [
+  "x-api-key",
+  "authorization",
+  "x-auth-token",
+  "api-key",
+  "x-access-token",
+  "x-api-token",
+];
+
 export const loginAuth = Project.discriminator(
   "login",
   new mongoose.Schema({
@@ -15,13 +24,13 @@ export const loginAuth = Project.discriminator(
       trim: true,
     },
     encryptedSecret: {
-      type: String,
+      type: [String],
       required: true,
       trim: true,
     },
     encryptedToken: {
       type: String,
-      required: true,
+      required: false,
       trim: true,
     },
   }),
@@ -32,10 +41,20 @@ export const apiKey = Project.discriminator(
   new mongoose.Schema({
     headerName: {
       type: String,
+      enum: {
+        values: COMMON_API_KEY_HEADERS,
+        message: "Header Name must be one of the common API key headers",
+      },
       required: true,
       trim: true,
     },
-    encryptedSecret: {
+    testApiUrl: {
+      type: String,
+      required: true,
+      trim: true,
+    },
+    encryptedToken: {
+      // Add this field for the API key token like jwt or api key from the user without login authentication
       type: String,
       required: true,
       trim: true,
@@ -51,15 +70,30 @@ export const session = Project.discriminator(
       required: true,
       trim: true,
     },
-    encryptedSecret: {
+    cookieName: {
       type: String,
+      required: true,
+      trim: true,
+    },
+    usernameKey: {
+      type: String,
+      required: true,
+      trim: true,
+    },
+    passwordKey: {
+      type: String,
+      required: true,
+      trim: true,
+    },
+    encryptedSecret: {
+      type: [String],
       required: true,
       trim: true,
     },
     encryptedToken: {
       // Add this field for the session token/cookie
       type: String,
-      required: true,
+      required: false,
       trim: true,
     },
   }),
