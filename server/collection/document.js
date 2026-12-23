@@ -22,6 +22,11 @@ const documentSchema = new mongoose.Schema({
     required: true,
     trim: true,
   },
+  cloudflareFileKey: {
+    type: String,
+    required: true,
+    trim: true,
+  },
   fileType: {
     type: String,
     enum: ["pdf", "txt", "md", "docx"],
@@ -30,7 +35,7 @@ const documentSchema = new mongoose.Schema({
   },
   filePath: {
     type: String,
-    required: true,
+    required: false,
     trim: true,
   },
   fileSize: {

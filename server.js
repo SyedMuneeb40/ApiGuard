@@ -1,4 +1,4 @@
-import "dotenv/config";
+import "./server/config/envConfig.js";
 
 import app from "./app.js";
 

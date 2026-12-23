@@ -1,5 +1,5 @@
 import User from "../collection/user.js";
-import ApiError from "../utils/ApiError.js";
+import ApiError from "../utils/apiError.js";
 import bcrypt from "bcrypt";
 import mongoose from "mongoose";
 
