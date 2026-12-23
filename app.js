@@ -8,6 +8,7 @@ import globalErrorHandler from "../ApiGuard/server/middleware/globalErrorHanlder
 import authRouter from "../ApiGuard/server/routes/authRoute.js";
 import projectRouter from "../ApiGuard/server/routes/projectRoute.js";
 import monitorRouter from "../ApiGuard/server/routes/monitorRoute.js";
+import documentRouter from "../ApiGuard/server/routes/documentRoute.js";
 
 const app = express();
 
@@ -47,6 +48,7 @@ app.get("/api/health", (req, res) => {
 app.use("/api/auth", authRouter); // Use the authRouter for authentication routes
 app.use("/api/projects", projectRouter); // Use the projectRouter for project routes
 app.use("/api", monitorRouter); // Use the monitorRouter for monitor routes
+app.use("/api/documents", documentRouter); // Use the documentRouter for document routeso;
 
 app.use(globalErrorHandler); // Global error handler middleware and place it before the All routes to catch errors from all routes
 
