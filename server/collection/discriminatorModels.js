@@ -18,6 +18,16 @@ export const loginAuth = Project.discriminator(
       required: true,
       trim: true,
     },
+    usernameKey: {
+      type: String,
+      required: true,
+      trim: true,
+    },
+    passwordKey: {
+      type: String,
+      required: true,
+      trim: true,
+    },
     tokenPath: {
       type: String,
       required: true,

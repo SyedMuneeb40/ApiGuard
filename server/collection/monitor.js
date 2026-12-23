@@ -37,7 +37,7 @@ const monitorSchema = new mongoose.Schema(
     body: {
       //Requested Data for the monitor
       type: String,
-      required: true,
+      required: false,
       trim: true,
     },
     useAuth: {
@@ -69,11 +69,11 @@ const monitorSchema = new mongoose.Schema(
       default: 5000,
     },
     sampleResponse: {
-      type: schema.Types.Mixed, // Use Mixed type to allow any data type for the sample response
+      type: String, // Use Mixed type to allow any data type for the sample response
       sparse: true,
     },
     responseScehma: {
-      type: schema.Types.Mixed, // Use Mixed type to allow any data type for the response schema
+      type: mongoose.Schema.Types.Mixed, // Use Mixed type to allow any data type for the response schema
       sparse: true,
     },
     intervalMinutes: {
@@ -96,11 +96,16 @@ const monitorSchema = new mongoose.Schema(
     cleanUp: {
       method: {
         type: String,
-        enum: ["DELETE", "PUT", "POST", "PATCH", "GET"],
+        enum: ["DELETE", "PUT", "POST", "PATCH"],
         required: false,
         trim: true,
       },
       path: {
+        type: String,
+        required: false,
+        trim: true,
+      },
+      cleanUrl: {
         type: String,
         required: false,
         trim: true,
@@ -113,7 +118,7 @@ const monitorSchema = new mongoose.Schema(
     },
     state: {
       type: String,
-      enum: ["pending", "healthy", "failing", "down"],
+      enum: ["pending", "healthy", "failing", "down", "paused"],
       default: "healthy",
       // Represents the current state of the monitor
     },

@@ -1,5 +1,8 @@
 const globalErrorHandler = (err, req, res, next) => {
-  const statusCode = res.statusCode ? res.statusCode : 500;
+  const statusCode =
+    err.statusCode ||
+    err.status ||
+    (res.statusCode >= 400 ? res.statusCode : 500);
 
   const message = err.message ? err.message : "Internal Server Error";
 
