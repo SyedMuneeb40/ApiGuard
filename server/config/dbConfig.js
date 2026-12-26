@@ -7,6 +7,7 @@ export const dbConnect = async () => {
     await mongoose.connect(process.env.MONGOURI);
     console.log("Connected to the database successfully");
   } catch (err) {
-    console.log("Error connecting to the database: ", err);
+    console.error("Error connecting to the database:", err);
+    throw err;
   }
 };

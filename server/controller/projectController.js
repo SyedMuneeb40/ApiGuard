@@ -8,7 +8,7 @@ import {
   testAuthentication,
 } from "../service/projectService.js";
 
-import ApiError from "../utils/ApiError.js";
+import ApiError from "../utils/apiError.js";
 import asyncHandler from "../utils/asyncHandler.js";
 import mongoose from "mongoose";
 
@@ -228,7 +228,6 @@ export const testProjectAuthentication = asyncHandler(async (req, res) => {
   const projectId = req.params.projectId;
 
   const response = await testAuthentication({ userId, projectId });
-  console.log("TEST AUTH RESPONSE:", response);
   if (!response) {
     throw new ApiError(
       400,

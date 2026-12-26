@@ -1,16 +1,36 @@
 import mongoose from "mongoose";
 import Monitor from "../collection/monitor.js";
 import Project from "../collection/project.js";
-import ApiError from "../utils/ApiError.js";
+import Document from "../collection/document.js";
+import KnowledgeChunk from "../collection/knowledgeChunk.js";
+import ApiError from "../utils/apiError.js";
 import Check from "../collection/check.js";
+import Incident from "../collection/incident.js";
 import { buildSafeUrl } from "../utils/urlBuilder.js";
 import axios from "axios";
 import Cryptr from "cryptr";
 import { getJwtFromResponse } from "../utils/extractJwtFromResponse.js";
-import { isMatched } from "../utils/matchResponses.js";
+import { getMonitorCheckFailures } from "../utils/monitorCheck.js";
+import monitorQueue from "../queue/monitorQueue.js";
+import { deleteFileFromR2 } from "./cloudflareService.js";
+import { removePendingDocumentJob } from "../utils/queueJobs.js";
 
 const cryptr = new Cryptr(process.env.CRYPTR_SECRET);
 axios.defaults.timeout = 30000;
+
+async function scheduleMonitor(monitor) {
+  const monitorId = monitor._id.toString();
+  await monitorQueue.upsertJobScheduler(
+    monitorId,
+    { every: (monitor.intervalMinutes || 5) * 60 * 1000 },
+    {
+      name: `monitorQueue-${monitorId}`,
+      data: { monitorId },
+      opts: { removeOnComplete: true, removeOnFail: 20 },
+    },
+  );
+}
+
 async function validateData(data) {
   if (!data || data === undefined || data === null) {
     throw new Error("Data is required");
@@ -85,11 +105,19 @@ export const addMonitor = async ({ data }) => {
       ...data,
       projectId: project._id,
       userId: project.userId,
+      state: "pending",
     });
 
     if (!monitor) {
       throw new ApiError(500, "Failed to create monitor");
     }
+
+    await scheduleMonitor(monitor);
+    await monitorQueue.add(
+      "monitorQueue",
+      { monitorId: monitor._id.toString() },
+      { removeOnComplete: true, removeOnFail: 20 },
+    );
 
     return monitor;
   } catch (error) {
@@ -138,10 +166,19 @@ export const updateMonitor = async ({ monitorId, data, userId }) => {
     }
 
     const updatedMonitor = await Monitor.findByIdAndUpdate(monitorId, data, {
-      new: true,
+      returnDocument: "after",
+      runValidators: true,
     });
     if (!updatedMonitor) {
       throw new ApiError(500, "Failed to update monitor");
+    }
+    if (data.intervalMinutes !== undefined) {
+      await scheduleMonitor(updatedMonitor);
+      await monitorQueue.add(
+        "monitorQueue",
+        { monitorId: updatedMonitor._id.toString() },
+        { removeOnComplete: true, removeOnFail: 20 },
+      );
     }
 
     return updatedMonitor;
@@ -164,9 +201,17 @@ export const pauseMonitor = async ({ monitorId, userId }) => {
       throw new ApiError(403, "Unauthorised access to this monitor");
     }
     monitor.isPaused = !monitor.isPaused;
+    monitor.state = monitor.isPaused ? "paused" : "pending";
     const updatedMonitor = await monitor.save();
     if (!updatedMonitor) {
       throw new ApiError(500, "Failed to update monitor");
+    }
+    if (!monitor.isPaused) {
+      await monitorQueue.add(
+        "monitorQueue",
+        { monitorId: monitor._id.toString() },
+        { removeOnComplete: true, removeOnFail: 20 },
+      );
     }
     return updatedMonitor;
   } catch (error) {
@@ -187,6 +232,26 @@ export const deleteMonitor = async ({ monitorId, userId }) => {
     if (monitor.userId.toString() !== userId.toString()) {
       throw new ApiError(403, "Unauthorised access to this monitor");
     }
+    const documents = await Document.find({
+      projectId: monitor.projectId,
+      monitorId,
+    }).select("_id cloudflareFileKey");
+    for (const document of documents) {
+      await removePendingDocumentJob(document._id);
+    }
+    for (const document of documents) {
+      if (document.cloudflareFileKey) {
+        await deleteFileFromR2(document.cloudflareFileKey);
+      }
+    }
+    await monitorQueue.removeJobScheduler(monitorId.toString());
+    const documentIds = documents.map((document) => document._id);
+    await Promise.all([
+      Check.deleteMany({ monitorId }),
+      Incident.deleteMany({ monitorId }),
+      KnowledgeChunk.deleteMany({ documentId: { $in: documentIds } }),
+      Document.deleteMany({ _id: { $in: documentIds } }),
+    ]);
     const deletedMonitor = await Monitor.findByIdAndDelete(monitorId);
     if (!deletedMonitor) {
       throw new ApiError(500, "Failed to delete monitor");
@@ -235,6 +300,13 @@ export const getMonitorChecks = async ({
 };
 
 export const checkMonitor = async ({ monitorId, userId }) => {
+  const checkStartedAt = Date.now();
+  let monitorFound = false;
+  let checkRecorded = false;
+  let checkHttpStatus = null;
+  let checkResponseTime = 0;
+  let checkFailures = [];
+
   try {
     await validateData(monitorId);
     await validateData(userId);
@@ -248,6 +320,7 @@ export const checkMonitor = async ({ monitorId, userId }) => {
     if (monitor.userId.toString() !== userId.toString()) {
       throw new ApiError(403, "Unauthorised access to this monitor");
     }
+    monitorFound = true;
     // Perform the actual check on the monitor
     const project = await verifyProjectUser({
       projectId: monitor.projectId,
@@ -261,10 +334,6 @@ export const checkMonitor = async ({ monitorId, userId }) => {
     const completeMonitorUrl = buildSafeUrl(baseUrl, monitor.path || "");
 
     if (!completeMonitorUrl) {
-      console.error("Failed to build complete monitor URL");
-      console.error("Base URL:", baseUrl);
-      console.error("Monitor Path:", monitor.path);
-      console.error("Complete Monitor URL:", completeMonitorUrl);
       throw new ApiError(400, "Failed to build complete monitor URL");
     }
 
@@ -292,10 +361,6 @@ export const checkMonitor = async ({ monitorId, userId }) => {
           const completeLoginUrl = buildSafeUrl(baseUrl, loginUrl);
 
           if (!completeLoginUrl) {
-            console.error("Failed to build complete login URL");
-            console.error("Base URL:", baseUrl);
-            console.error("Login URL:", loginUrl);
-            console.error("Complete Login URL:", completeLoginUrl);
             throw new ApiError(400, "Failed to build complete login URL");
           }
 
@@ -316,10 +381,6 @@ export const checkMonitor = async ({ monitorId, userId }) => {
           ) {
             monitor.state = "failing";
             await monitor.save();
-            console.error("Login credentials are missing for the project");
-            console.error("Username Key:", project.usernameKey);
-            console.error("Password Key:", project.passwordKey);
-            console.error("Encrypted Secret:", project.encryptedSecret);
             throw new ApiError(
               400,
               "Login credentials are missing for the project",
@@ -344,9 +405,6 @@ export const checkMonitor = async ({ monitorId, userId }) => {
           if (!loginResponse || !token) {
             monitor.state = "failing";
             await monitor.save();
-            console.error("Login response is invalid or missing token");
-            console.error("Login Response:", loginResponse);
-            console.error("Token:", token);
             throw new ApiError(
               400,
               "Login response is invalid or missing token",
@@ -397,39 +455,17 @@ export const checkMonitor = async ({ monitorId, userId }) => {
           await project.save();
         }
 
-        const responseInString = JSON.stringify(response.data);
-
         const endTime = Date.now();
         const responseTime = endTime - startTime;
-
-        if (response.status !== monitor.expectedStatus) {
-          monitor.state = "down";
-          await monitor.save();
-          // send alert for status code mismatch
-          console.error(
-            `Monitor check failed for ${completeMonitorUrl}. Expected status: ${monitor.expectedStatus}, Received status: ${response.status}`,
-          );
-          //send email alert to user
-        }
-
-        if (responseTime > monitor.maxResponseTime) {
-          monitor.state = "down";
-          await monitor.save();
-          // send alert for response time exceeded
-          console.error(
-            `Monitor check failed for ${completeMonitorUrl}. Expected max response time: ${monitor.maxResponseTime}ms, Actual response time: ${responseTime}ms`,
-          );
-          //send email alert to user
-        }
-
-        if (isMatched(monitor.sampleResponse, responseInString) === false) {
-          monitor.state = "down";
-          await monitor.save();
-          console.error(
-            `Monitor check failed for ${completeMonitorUrl}. Response schema does not match the expected schema.`,
-          );
-          //send email alert to user
-        }
+        checkHttpStatus = response.status;
+        checkResponseTime = responseTime;
+        checkFailures = getMonitorCheckFailures({
+          monitor,
+          status: response.status,
+          responseTime,
+          responseData: response.data,
+        });
+        monitor.state = checkFailures.length === 0 ? "healthy" : "down";
 
         if (
           monitor.idPath &&
@@ -444,9 +480,6 @@ export const checkMonitor = async ({ monitorId, userId }) => {
           if (!idValue) {
             monitor.state = "down";
             await monitor.save();
-            console.error(
-              `Monitor check failed for ${completeMonitorUrl}. ID value not found at path: ${monitor.idPath}`,
-            );
             throw new ApiError(
               400,
               `Monitor check failed for ${completeMonitorUrl}. ID value not found at path: ${monitor.idPath}`,
@@ -457,10 +490,6 @@ export const checkMonitor = async ({ monitorId, userId }) => {
           const completeCleanUrl = buildSafeUrl(baseUrl, cleanUrl);
 
           if (!completeCleanUrl) {
-            console.error("Failed to build complete clean URL");
-            console.error("Base URL:", baseUrl);
-            console.error("Clean URL:", cleanUrl);
-            console.error("Complete Clean URL:", completeCleanUrl);
             throw new ApiError(400, "Failed to build complete clean URL");
           }
 
@@ -477,17 +506,11 @@ export const checkMonitor = async ({ monitorId, userId }) => {
           if (cleanResponse.status < 200 || cleanResponse.status >= 300) {
             monitor.state = "down";
             await monitor.save();
-            //send alert for cleanup request failure and email alert to user and add a log in the monitor check history
-            console.error(
-              `Cleanup request failed for ${completeCleanUrl}. Received status: ${cleanResponse.status}`,
-            );
             throw new ApiError(
               400,
-              `Cleanup request failed for ${completeCleanUrl}. Received status: ${cleanResponse.status}`,
+              `Cleanup request failed with status ${cleanResponse.status}.`,
             );
           }
-
-          console.log(`Cleanup request succeeded for ${completeCleanUrl}.`);
 
           monitor.lastCheckedAt = new Date();
           await monitor.save();
@@ -509,14 +532,10 @@ export const checkMonitor = async ({ monitorId, userId }) => {
 
         const completeUrl = buildSafeUrl(baseUrl, monitor.path || "");
         if (!completeUrl) {
-          console.error("Failed to build complete URL");
-          console.log("Base URL:", baseUrl);
-          console.log("Monitor Path:", monitor.path);
-          console.log("Complete URL:", completeUrl);
           throw new ApiError(400, "Failed to build complete URL");
         }
 
-        const resposne = await axios({
+        const response = await axios({
           method: monitor.method,
           url: completeUrl,
           headers: headers,
@@ -526,40 +545,18 @@ export const checkMonitor = async ({ monitorId, userId }) => {
           },
         });
 
-        const responseInString = JSON.stringify(resposne.data);
-
         const endTime = Date.now();
 
         const responseTime = endTime - startTime;
-
-        if (resposne.status !== monitor.expectedStatus) {
-          monitor.state = "down";
-          await monitor.save();
-          // send alert for status code mismatch
-          console.error(
-            `Monitor check failed for ${completeUrl}. Expected status: ${monitor.expectedStatus}, Received status: ${resposne.status}`,
-          );
-          //send email alert to user
-        }
-
-        if (responseTime > monitor.maxResponseTime) {
-          monitor.state = "down";
-          await monitor.save();
-          // send alert for response time exceeded
-          console.error(
-            `Monitor check failed for ${completeUrl}. Expected max response time: ${monitor.maxResponseTime}ms, Actual response time: ${responseTime}ms`,
-          );
-          //send email alert to user
-        }
-
-        if (isMatched(monitor.sampleResponse, responseInString) === false) {
-          monitor.state = "down";
-          await monitor.save();
-          console.error(
-            `Monitor check failed for ${completeUrl}. Response schema does not match the expected schema.`,
-          );
-          //send email alert to user
-        }
+        checkHttpStatus = response.status;
+        checkResponseTime = responseTime;
+        checkFailures = getMonitorCheckFailures({
+          monitor,
+          status: response.status,
+          responseTime,
+          responseData: response.data,
+        });
+        monitor.state = checkFailures.length === 0 ? "healthy" : "down";
 
         if (
           monitor.idPath &&
@@ -570,16 +567,13 @@ export const checkMonitor = async ({ monitorId, userId }) => {
           monitor.cleanUp.cleanUrl !== undefined &&
           monitor.cleanUp.cleanUrl.trim() !== ""
         ) {
-          const idValue = getValueByPath(resposne.data, monitor.idPath);
+          const idValue = getValueByPath(response.data, monitor.idPath);
           if (!idValue) {
             monitor.state = "down";
             await monitor.save();
-            console.error(
-              `Monitor check failed for ${completeUrl}. ID value not found at path: ${monitor.idPath}`,
-            );
             throw new ApiError(
               400,
-              `Monitor check failed for ${completeUrl}. ID value not found at path: ${monitor.idPath}`,
+              `Monitor check response did not contain an ID at ${monitor.idPath}.`,
             );
           }
           // Perform cleanup operation
@@ -598,16 +592,11 @@ export const checkMonitor = async ({ monitorId, userId }) => {
           if (cleanResponse.status < 200 || cleanResponse.status >= 300) {
             monitor.state = "down";
             await monitor.save();
-            //send alert for cleanup request failure and email alert to user and add a log in the monitor check history
-            console.error(
-              `Cleanup request failed for ${completeCleanUrl}. Received status: ${cleanResponse.status}`,
-            );
             throw new ApiError(
               400,
-              `Cleanup request failed for ${completeCleanUrl}. Received status: ${cleanResponse.status}`,
+              `Cleanup request failed with status ${cleanResponse.status}.`,
             );
           }
-          console.log(`Cleanup request succeeded for ${completeCleanUrl}.`);
           monitor.lastCheckedAt = new Date();
           await monitor.save();
           // Add a log in the monitor check history
@@ -621,10 +610,6 @@ export const checkMonitor = async ({ monitorId, userId }) => {
           const loginUrl = project.loginUrl || "";
           const completeLoginUrl = buildSafeUrl(baseUrl, loginUrl);
           if (!completeLoginUrl) {
-            console.error("Failed to build complete login URL");
-            console.error("Base URL:", baseUrl);
-            console.error("Login URL:", loginUrl);
-            console.error("Complete Login URL:", completeLoginUrl);
             throw new ApiError(400, "Failed to build complete login URL");
           }
 
@@ -662,9 +647,6 @@ export const checkMonitor = async ({ monitorId, userId }) => {
 
           const cookies = response.headers["set-cookie"];
           if (!cookies) {
-            console.error(
-              "Failed to retrieve session cookies from login response",
-            );
             monitor.state = "failing";
             await monitor.save();
             throw new ApiError(
@@ -677,9 +659,6 @@ export const checkMonitor = async ({ monitorId, userId }) => {
             cookie.startsWith(`${project.cookieName}=`),
           );
           if (!sessionCookie) {
-            console.error(
-              `Session cookie with name ${project.cookieName} not found in login response`,
-            );
             monitor.state = "failing";
             await monitor.save();
             throw new ApiError(
@@ -693,7 +672,6 @@ export const checkMonitor = async ({ monitorId, userId }) => {
             .slice(1)
             .join("=");
           if (!sessionToken) {
-            console.error("Failed to extract session token from cookie");
             monitor.state = "failing";
             await monitor.save();
             throw new ApiError(
@@ -729,42 +707,17 @@ export const checkMonitor = async ({ monitorId, userId }) => {
           await project.save();
         }
 
-        const responseInString = JSON.stringify(response.data);
-
         const endTime = Date.now();
         const responseTime = endTime - startTime;
-
-        if (response.status !== monitor.expectedStatus) {
-          monitor.state = "down";
-          await monitor.save();
-          // send alert for status code mismatch
-          console.error(
-            `Monitor check failed for ${completeMonitorUrl}. Expected status: ${monitor.expectedStatus}, Received status: ${response.status}`,
-          );
-          //send email alert to user
-          //create log in the monitor check history
-        }
-
-        if (isMatched(monitor.sampleResponse, responseInString) === false) {
-          monitor.state = "down";
-          await monitor.save();
-          console.error(
-            `Monitor check failed for ${completeMonitorUrl}. Response schema does not match the expected schema.`,
-          );
-          //send email alert to user
-          //create log in the monitor check history
-        }
-
-        if (monitor.maxResponseTime && responseTime > monitor.maxResponseTime) {
-          monitor.state = "down";
-          await monitor.save();
-          // send alert for response time exceeded
-          console.error(
-            `Monitor check failed for ${completeMonitorUrl}. Expected max response time: ${monitor.maxResponseTime}ms, Actual response time: ${responseTime}ms`,
-          );
-          //send email alert to user
-          //create log in the monitor check history
-        }
+        checkHttpStatus = response.status;
+        checkResponseTime = responseTime;
+        checkFailures = getMonitorCheckFailures({
+          monitor,
+          status: response.status,
+          responseTime,
+          responseData: response.data,
+        });
+        monitor.state = checkFailures.length === 0 ? "healthy" : "down";
 
         //cleanup operation if idPath and cleanUp details are provided
         if (
@@ -780,12 +733,9 @@ export const checkMonitor = async ({ monitorId, userId }) => {
           if (!idValue) {
             monitor.state = "down";
             await monitor.save();
-            console.error(
-              `Monitor check failed for ${completeMonitorUrl}. ID value not found at path: ${monitor.idPath}`,
-            );
             throw new ApiError(
               400,
-              `Monitor check failed for ${completeMonitorUrl}. ID value not found at path: ${monitor.idPath}`,
+              `Monitor check response did not contain an ID at ${monitor.idPath}.`,
             );
           }
 
@@ -806,15 +756,11 @@ export const checkMonitor = async ({ monitorId, userId }) => {
           if (cleanResponse.status < 200 || cleanResponse.status >= 300) {
             monitor.state = "down";
             await monitor.save();
-            console.error(
-              `Cleanup request failed for ${completeCleanUrl}. Received status: ${cleanResponse.status}`,
-            );
             throw new ApiError(
               400,
-              `Cleanup request failed for ${completeCleanUrl}. Received status: ${cleanResponse.status}`,
+              `Cleanup request failed with status ${cleanResponse.status}.`,
             );
           }
-          console.log(`Cleanup request succeeded for ${completeCleanUrl}.`);
         }
 
         monitor.lastCheckedAt = new Date();
@@ -824,58 +770,58 @@ export const checkMonitor = async ({ monitorId, userId }) => {
       if (!["login", "apiKey", "session"].includes(auth)) {
         throw new ApiError(400, "Invalid authentication type");
       }
-      await monitor.save();
-      return monitor;
-    }
+    } else {
+      const startTime = Date.now();
+      const response = await axios({
+        method: monitor.method,
+        url: completeMonitorUrl,
+        headers: { "Content-Type": "application/json" },
+        data: monitor.body,
+        validateStatus: () => true,
+      });
 
-    const header = {
-      "Content-Type": "application/json",
-    };
-
-    const startTime = Date.now();
-
-    const response = await axios({
-      method: monitor.method,
-      url: completeMonitorUrl,
-      headers: header,
-      data: monitor.body,
-      validateStatus: function (status) {
-        return true; // Accept all status codes for further processing
-      },
-    });
-
-    const responseInString = JSON.stringify(response.data);
-
-    const endTime = Date.now();
-    const responseTime = endTime - startTime;
-
-    if (monitor.expectedStatus && response.status !== monitor.expectedStatus) {
-      monitor.state = "down";
-      await monitor.save();
-      // send alert for status code mismatch
-    }
-
-    if (responseTime > monitor.maxResponseTime) {
-      monitor.state = "down";
-      await monitor.save();
-      // send alert for response time exceeded
-    }
-
-    if (isMatched(monitor.sampleResponse, responseInString) === false) {
-      monitor.state = "down";
-      await monitor.save();
-      // send alert for response schema mismatch
+      checkHttpStatus = response.status;
+      checkResponseTime = Date.now() - startTime;
+      checkFailures = getMonitorCheckFailures({
+        monitor,
+        status: response.status,
+        responseTime: checkResponseTime,
+        responseData: response.data,
+      });
+      monitor.state = checkFailures.length === 0 ? "healthy" : "down";
     }
 
     monitor.lastCheckedAt = new Date();
+    const passed = monitor.state === "healthy";
+    await Check.create({
+      monitorId: monitor._id,
+      passed,
+      httpStatus: checkHttpStatus,
+      responseTime: checkResponseTime,
+      failures: checkFailures,
+    });
+    checkRecorded = true;
+    monitor.passCount = passed ? (monitor.passCount || 0) + 1 : 0;
+    monitor.failCount = passed ? 0 : (monitor.failCount || 0) + 1;
     await monitor.save();
     return monitor;
-    //create log in the monitor check history
   } catch (error) {
-    if (error.isAxiosError) {
+    if (monitorFound && !checkRecorded) {
+      const failureMessage = error.message || "Monitor check failed.";
+      const failures = [...checkFailures, failureMessage];
+      await Check.create({
+        monitorId,
+        passed: false,
+        httpStatus: checkHttpStatus,
+        responseTime: checkResponseTime || Date.now() - checkStartedAt,
+        failures,
+      });
+      checkRecorded = true;
       await Monitor.findByIdAndUpdate(monitorId, {
         state: "down",
         lastCheckedAt: new Date(),
+        $inc: { failCount: 1 },
+        $set: { passCount: 0 },
       });
     }
     throw error instanceof ApiError ? error : new ApiError(500, error.message);

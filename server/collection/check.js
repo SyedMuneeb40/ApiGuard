@@ -13,12 +13,15 @@ const checkSchema = new mongoose.Schema(
     },
     httpStatus: {
       type: Number,
-      required: true,
+      default: null,
       validate: {
         validator: function (value) {
-          return Number.isInteger(value) && value >= 100 && value <= 599;
+          return (
+            value === null ||
+            (Number.isInteger(value) && value >= 100 && value <= 599)
+          );
         },
-        message: "{VALUE} must be a valid HTTP status integer (100-599)",
+        message: "{VALUE} must be null or a valid HTTP status integer (100-599)",
       },
     },
     responseTime: {

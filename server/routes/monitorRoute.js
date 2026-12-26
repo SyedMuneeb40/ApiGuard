@@ -10,7 +10,7 @@ import {
   updateExistingMonitor,
 } from "../controller/monitorController.js";
 import authenticated from "../middleware/authentication.js";
-import ApiError from "../utils/ApiError.js";
+import ApiError from "../utils/apiError.js";
 
 const monitorRouter = express.Router();
 
@@ -31,7 +31,9 @@ function projectIdFromPath(req, res, next) {
     !Array.isArray(req.body)
   ) {
     if (req.body.projectId !== undefined && req.body.projectId !== projectId) {
-      return next(new ApiError(400, "projectId in the body must match the URL"));
+      return next(
+        new ApiError(400, "projectId in the body must match the URL"),
+      );
     }
     req.body = { ...req.body, projectId };
   }
@@ -54,10 +56,18 @@ monitorRouter.post(
   projectIdFromPath,
   createNewMonitor,
 ); // tested
-monitorRouter.get("/monitors/:id/checks", monitorIdFromPath, getChecksForMonitor); // tested
+monitorRouter.get(
+  "/monitors/:id/checks",
+  monitorIdFromPath,
+  getChecksForMonitor,
+); // tested
 monitorRouter.post("/monitors/:id/check", monitorIdFromPath, runMonitorCheck); // tested
 monitorRouter.get("/monitors/:id", monitorIdFromPath, getMonitor); // tested
-monitorRouter.patch("/monitors/:id/pause", monitorIdFromPath, pauseExistingMonitor); // tested
+monitorRouter.patch(
+  "/monitors/:id/pause",
+  monitorIdFromPath,
+  pauseExistingMonitor,
+); // tested
 monitorRouter.patch("/monitors/:id", monitorIdFromPath, updateExistingMonitor); // tested
 monitorRouter.delete("/monitors/:id", monitorIdFromPath, deleteExistingMonitor); // tested
 

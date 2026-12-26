@@ -10,7 +10,7 @@ const knowledgeChunkSchema = new mongoose.Schema({
     //specific or global
     type: mongoose.Schema.Types.ObjectId,
     ref: "Project",
-    required: true,
+    required: false,
   },
   monitorId: {
     //specific or all

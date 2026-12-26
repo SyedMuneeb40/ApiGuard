@@ -4,6 +4,7 @@ import {
   GetObjectCommand,
   DeleteObjectsCommand,
 } from "@aws-sdk/client-s3";
+import { randomUUID } from "node:crypto";
 import r2Client from "../utils/cloudflare.js";
 import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
 
@@ -14,7 +15,7 @@ export async function checkBucket() {
 }
 
 export async function uploadToR2(file) {
-  const key = `documents/${Date.now()}-${file.originalname}`;
+  const key = `documents/${randomUUID()}-${file.originalname}`;
 
   const command = new PutObjectCommand({
     Bucket: process.env.R2_BUCKET_NAME,
@@ -42,6 +43,15 @@ export async function getFileFromR2(key) {
 
   const url = await getSignedUrl(r2Client, command, { expiresIn: 3600 }); // URL expires in 1 hour
   return url;
+}
+
+export async function getFileStreamFromR2(key) {
+  const command = new GetObjectCommand({
+    Bucket: process.env.R2_BUCKET_NAME,
+    Key: key,
+  });
+  const response = await r2Client.send(command);
+  return response;
 }
 
 export async function deleteFileFromR2(key) {

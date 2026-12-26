@@ -2,7 +2,7 @@ import mongoose from "mongoose";
 import Incident from "../collection/incident.js";
 import Monitor from "../collection/monitor.js";
 import Project from "../collection/project.js";
-import ApiError from "../utils/ApiError.js";
+import ApiError from "../utils/apiError.js";
 
 function validateObjectId(value, label) {
   if (
