@@ -65,10 +65,18 @@ export const createProject = async ({ userId, data }) => {
 
   if (auth === "login") {
     projectModel = loginAuth;
-    const { loginUrl, tokenPath, encryptedSecret } = data;
+    const {
+      loginUrl,
+      usernameKey,
+      passwordKey,
+      tokenPath,
+      encryptedSecret,
+    } = data;
 
     if (
       !loginUrl ||
+      !usernameKey ||
+      !passwordKey ||
       !tokenPath ||
       !encryptedSecret ||
       !Array.isArray(encryptedSecret) ||
@@ -77,7 +85,7 @@ export const createProject = async ({ userId, data }) => {
     ) {
       throw new ApiError(
         400,
-        "Login URL, Token Path and Encrypted Secret are required for login authentication",
+        "Login URL, username and password keys, Token Path, and credentials are required for login authentication",
       );
     }
 
@@ -86,6 +94,8 @@ export const createProject = async ({ userId, data }) => {
     return await projectModel.create({
       ...basePayload,
       loginUrl,
+      usernameKey,
+      passwordKey,
       tokenPath,
       encryptedSecret: encryptSecret,
     });
@@ -214,7 +224,13 @@ export const testAuthentication = async ({ userId, projectId }) => {
   const authType = project.auth;
 
   if (authType === "login") {
-    const { loginUrl, tokenPath, encryptedSecret } = project;
+    const {
+      loginUrl,
+      usernameKey,
+      passwordKey,
+      tokenPath,
+      encryptedSecret,
+    } = project;
     const decryptSecret = encryptedSecret.map((e) => cryptr.decrypt(e));
 
     const completeLoginUrl = buildSafeUrl(baseUrl, loginUrl);
@@ -222,8 +238,8 @@ export const testAuthentication = async ({ userId, projectId }) => {
     const response = await axios.post(
       completeLoginUrl,
       {
-        email: decryptSecret[0],
-        password: decryptSecret[1],
+        [usernameKey]: decryptSecret[0],
+        [passwordKey]: decryptSecret[1],
       },
       {
         timeout: 5000, // Set a timeout for the request

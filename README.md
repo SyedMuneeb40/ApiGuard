@@ -1,620 +1,684 @@
 <div align="center">
 
-# 🛡️ ApiGuard
+# ApiGuard
 
-### API Monitoring · Queued Document Processing · Gemini Embeddings
+### API health monitoring and asynchronous knowledge-document processing
 
-<p>
-  <img src="https://img.shields.io/badge/Status-Project%20Documentation-6C5CE7?style=for-the-badge" alt="Project documentation">
-  <img src="https://img.shields.io/badge/Architecture-Event--Driven-0984E3?style=for-the-badge" alt="Event driven architecture">
-  <img src="https://img.shields.io/badge/AI-Gemini%20Embeddings-00B894?style=for-the-badge" alt="Gemini embeddings">
-</p>
+**Observe your API endpoints, inspect check history, and turn project documents into embedding-backed chunks.**
 
-<p>
-  <strong>Monitor APIs and process operational documents.</strong>
-</p>
-
-<p>
-  <a href="#-overview">Overview</a> ·
-  <a href="#-key-capabilities">Capabilities</a> ·
-  <a href="#-system-architecture">Architecture</a> ·
-  <a href="#-api-reference">API Reference</a> ·
-  <a href="#-security">Security</a> ·
-  <a href="#-screenshots">Screenshots</a>
-</p>
-
-<!-- Add your project logo here -->
-<!-- <img src="./docs/images/apiguard-logo.png" alt="ApiGuard Logo" width="220"> -->
+| Runtime | API | Persistence | Background jobs |
+| --- | --- | --- | --- |
+| Node.js · Express | REST · JSON · cookie sessions | MongoDB · Cloudflare R2 | BullMQ · Redis |
 
 </div>
 
 ---
 
-## 🌐 Live Demo
+## Contents
 
-| Resource             | Link                    |
-| -------------------- | ----------------------- |
-| **Live Application** | `ADD_LIVE_APP_URL_HERE` |
-| **Backend API**      | `ADD_API_URL_HERE`      |
-| **API Base Path**    | `/api`                  |
+- [What ApiGuard does](#what-apiguard-does)
+- [Use cases](#use-cases)
+- [Architecture](#architecture)
+- [Monitoring and document flows](#monitoring-and-document-flows)
+- [Data model](#data-model)
+- [API reference](#api-reference)
+- [Security and operating limits](#security-and-operating-limits)
+- [Setup](#setup)
+- [Testing](#testing)
+- [Project layout](#project-layout)
+- [Current scope and production checklist](#current-scope-and-production-checklist)
 
-> Replace the placeholders above when the application is deployed.
+## What ApiGuard does
 
----
+ApiGuard is the backend for a project-oriented API monitoring application. A user creates a project, configures one or more monitors for its endpoints, and reviews each monitor's current state and recent check history. Monitors run immediately when created and then repeat on their configured interval.
 
-## 📌 Overview
+The backend also accepts project documents, stores the originals in Cloudflare R2, and processes them asynchronously. A worker extracts text from PDF, DOCX, TXT, and Markdown files, splits the text into overlapping chunks, requests 768-dimensional embeddings from Gemini, and stores the text and vectors in MongoDB.
 
-**ApiGuard** is an API monitoring and knowledge-document backend designed to help developers keep track of external and internal API services.
+This repository contains the **backend only**. A browser application can use the `/api` endpoints; the frontend is not included here.
 
-Users can organize endpoints into projects, configure authentication, define response expectations, and schedule automated health checks. Each check updates monitor state and history. Document uploads are stored in R2, processed by a background worker, and persisted as text chunks with embeddings.
+### Highlights
 
-The backend uses Express, MongoDB, BullMQ with Redis, Cloudflare R2 document storage, and Gemini embeddings. Incident listing and dashboard APIs are present; automatic incident creation, RAG retrieval, AI incident analysis, and email notifications are not implemented yet.
+- Project and monitor management with per-user ownership checks.
+- Scheduled and manual checks for `GET`, `POST`, `PUT`, `PATCH`, and `DELETE` endpoints.
+- Checks evaluate HTTP status, response time, and optional response shape.
+- Configurable project authentication modes: API key, login/token, and session/cookie.
+- Session-based user authentication and Redis-backed API rate limits.
+- Asynchronous document processing with job retries and observable document status.
+- Dashboard summary and read-only incident endpoints.
 
-### 🎯 The Problem It Solves
+## Use cases
 
-- API failures can go unnoticed until users report them.
-- Manually checking multiple endpoints is time-consuming.
-- A failed status code alone often does not explain the underlying issue.
-- Troubleshooting is slower when API documentation and operational notes are scattered.
-- Teams need clear failure and recovery notifications.
+```mermaid
+flowchart LR
+    user(["User"])
 
-### 💡 The ApiGuard Approach
+    subgraph account["Account and access"]
+        register(["Register"])
+        signIn(["Log in"])
+        session(["Use session-protected API"])
+    end
 
-1. Group APIs into manageable projects.
-2. Configure endpoints and their authentication requirements.
-3. Run scheduled health checks in the background.
-4. Compare responses against expected status, response time, and optional structure.
-5. Persist check history and current monitor state.
-6. Process PDF, DOCX, TXT, and Markdown documents into embedding chunks.
+    subgraph monitor["API monitoring"]
+        project(["Create a project"])
+        credentials(["Configure target authentication"])
+        monitorSetup(["Create and schedule monitors"])
+        execute(["Run scheduled or manual checks"])
+        inspect(["Review state, history, and dashboard"])
+    end
 
----
+    subgraph documents["Project knowledge"]
+        upload(["Upload project documents"])
+        process(["Track processing status"])
+        chunks(["Store extracted chunks and embeddings"])
+    end
 
-## ✨ Key Capabilities
+    user --> register
+    user --> signIn
+    signIn --> session
+    session --> project
+    project --> credentials
+    credentials --> monitorSetup
+    monitorSetup --> execute
+    execute --> inspect
+    session --> upload
+    upload --> process
+    process --> chunks
+```
 
-<table>
-  <tr>
-    <td width="50%">
-      <h3>📡 Automated API Monitoring</h3>
-      Monitor configured endpoints on a recurring schedule, with a default interval of five minutes.
-    </td>
-    <td width="50%">
-      <h3>🧩 Project-Based Organization</h3>
-      Group endpoints under projects with a shared base URL and project-level authentication settings.
-    </td>
-  </tr>
-  <tr>
-    <td>
-      <h3>🔐 Authentication Support</h3>
-      Configure API-key, bearer-token login, and session-login authentication flows.
-    </td>
-    <td>
-      <h3>🧪 Response Validation</h3>
-      Compare response fields and data types against a saved response structure.
-    </td>
-  </tr>
-  <tr>
-    <td>
-      <h3>🤖 Incident APIs</h3>
-      List incidents and retrieve dashboard summaries; automatic incident creation and AI analysis are not implemented.
-    </td>
-    <td>
-      <h3>📚 Document Embeddings</h3>
-      Upload PDF, DOCX, TXT, and Markdown files for parsing, chunking, and embedding.
-    </td>
-  </tr>
-  <tr>
-    <td>
-      <h3>📨 Document Processing</h3>
-      Track document processing through `processing`, `ready`, and `failed` states.
-    </td>
-    <td>
-      <h3>📈 Monitoring Dashboard</h3>
-      View total, healthy, down, paused, and open-incident counts from a dashboard summary.
-    </td>
-  </tr>
-</table>
+| Use case | Outcome |
+| --- | --- |
+| Watch an API | A recurring check compares the target response with the monitor's expectations and records a result. |
+| Verify target credentials | A user can ask ApiGuard to test the project's configured authentication. |
+| Investigate recent changes | A user can review a monitor's state, counters, last check time, and retained check history. |
+| Prepare project knowledge | A user uploads a file and polls its status while a worker extracts and embeds its text. |
+| Build a dashboard | The summary endpoint reports monitor totals and open incident counts for the signed-in user. |
 
----
+## Architecture
 
-## 🧰 Technology Stack
-
-> The following technologies are identified in the project specification. Add exact library versions and deployment providers when they are finalized.
-
-| Area                  | Technology                           |
-| --------------------- | ------------------------------------ |
-| Frontend              | Not included in this repository     |
-| Backend               | Node.js, Express.js                  |
-| Database              | MongoDB                              |
-| Background processing | Background jobs / worker             |
-| Messaging             | BullMQ with Redis                    |
-| Embedding model       | Gemini `gemini-embedding-001`        |
-| Document storage      | Cloudflare R2                        |
-| Vector representation | 768-dimensional embeddings           |
-| API format            | REST, JSON                           |
-| File ingestion        | PDF, DOCX, TXT, Markdown             |
-
-### Stack at a Glance
-
-<p>
-  <img src="https://img.shields.io/badge/Node.js-Runtime-339933?style=flat-square&logo=nodedotjs&logoColor=white" alt="Node.js">
-  <img src="https://img.shields.io/badge/Express-Backend-000000?style=flat-square&logo=express&logoColor=white" alt="Express">
-  <img src="https://img.shields.io/badge/MongoDB-Database-47A248?style=flat-square&logo=mongodb&logoColor=white" alt="MongoDB">
-  <img src="https://img.shields.io/badge/Redis-BullMQ%20Queues-DC382D?style=flat-square&logo=redis&logoColor=white" alt="Redis and BullMQ">
-  <img src="https://img.shields.io/badge/Gemini-Embeddings-4285F4?style=flat-square&logo=googlegemini&logoColor=white" alt="Gemini embeddings">
-</p>
-
----
-
-## 🏗️ System Architecture
-
-ApiGuard separates user-facing API operations from scheduled monitoring and document-processing workloads. The application API handles authentication and user requests, while background workers perform recurring checks and asynchronous processing.
-
-### High-Level Architecture
+The API process owns HTTP routes and initializes both background workers after MongoDB connects. Redis is shared by BullMQ and the rate-limit stores. MongoDB stores application records and embedding arrays; R2 stores uploaded source files.
 
 ```mermaid
 flowchart TB
-    U["👤 User"] --> FE["Separate Frontend"]
-    FE <-->|"HTTPS / JSON"| API["Express REST API<br/>/api"]
+    browser["Browser or API client"]
+    api["Express API<br/>/api"]
+    session["Express session<br/>MongoDB session store"]
+    mongo[("MongoDB<br/>users · projects · monitors<br/>checks · documents · chunks")]
+    redis[("Redis<br/>BullMQ queues · schedules<br/>distributed rate limits")]
+    monitorWorker["Monitor worker"]
+    documentWorker["Document worker"]
+    target["Configured target APIs"]
+    r2["Cloudflare R2"]
+    gemini["Gemini embedding API"]
 
-    API --> AUTH["Authentication &<br/>Session / Cookie"]
-    API --> DB[("MongoDB")]
-    API --> DOC["Document Upload<br/>& Processing Request"]
-
-    DOC --> MQ["BullMQ / Redis"]
-    MQ --> DW["Document Processing Worker"]
-    DW --> PARSE["Parse · Chunk · Embed"]
-    PARSE --> KB[("Knowledge Chunks<br/>768-D Embeddings")]
-
-    SCHED["Scheduled Monitoring<br/>Every 5 Minutes"] --> MW["Monitoring Worker"]
-    MW --> DB
-    MW --> TARGET["Configured Target APIs"]
-    TARGET --> MW
-    MW --> VALIDATE["Status & Response<br/>Validation"]
-    VALIDATE --> DB
-
+    browser <-->|"HTTPS / JSON / session cookie"| api
+    api --> session
+    session --> mongo
+    api <--> mongo
+    api -->|"enqueue checks and document jobs"| redis
+    redis --> monitorWorker
+    redis --> documentWorker
+    monitorWorker -->|"authenticated HTTP checks"| target
+    monitorWorker -->|"persist state and history"| mongo
+    documentWorker -->|"download source"| r2
+    documentWorker -->|"extract and embed text"| gemini
+    documentWorker -->|"persist chunks and vectors"| mongo
+    api -->|"upload / signed download / delete"| r2
 ```
 
-### Main Components
-
-| Component          | Responsibility                                                                                               |
-| ------------------ | ------------------------------------------------------------------------------------------------------------ |
-| Frontend           | Not included in this repository; the documented API can be used to build one.                                |
-| Express API        | Exposes REST endpoints, validates requests, enforces authentication, and applies ownership checks.           |
-| MongoDB            | Stores users, projects, monitors, checks, incidents, documents, and knowledge chunks.                        |
-| Monitoring worker  | Executes scheduled API checks, validates responses, updates monitor state, and stores check history.         |
-| BullMQ / Redis     | Runs recurring monitor checks and asynchronous document-processing jobs.                                      |
-| Document worker    | Processes uploaded knowledge files and prepares searchable chunks and embeddings.                            |
-| Gemini             | Generates 768-dimensional embeddings for extracted document chunks.                                          |
-| Cloudflare R2      | Stores source files uploaded through the documents API.                                                       |
-
-### 🔄 Monitoring Workflow
+### Deployment view
 
 ```mermaid
-flowchart TD
-    A["Monitoring schedule triggers"] --> B["Load active monitor"]
-    B --> C["Resolve project authentication"]
-    C --> D["Call configured API"]
-    D --> E["Check HTTP status & response"]
-    E --> F{"Validation passed?"}
-    F -->|Yes| G["Save successful check"]
-    F -->|No| H["Save failed check"]
-    G --> I["Set healthy; increment pass count"]
-    H --> J["Set down; increment failure count"]
-    I --> K["Persist check history"]
-    J --> K
+flowchart LR
+    subgraph app["ApiGuard application"]
+        server["API server"]
+        monitor["Monitor worker"]
+        docs["Document worker"]
+    end
+    subgraph shared["Shared infrastructure"]
+        db[("MongoDB")]
+        cache[("Redis<br/>noeviction policy recommended")]
+        storage["Cloudflare R2 bucket"]
+    end
+    external["Gemini API"]
+    monitored["User-configured API endpoints"]
+    client["Frontend / API client"]
+
+    client <--> server
+    server <--> db
+    server <--> cache
+    monitor <--> cache
+    monitor <--> db
+    monitor --> monitored
+    docs <--> cache
+    docs <--> db
+    docs <--> storage
+    docs --> external
+    server <--> storage
 ```
 
-### 📚 Knowledge Document Processing Flow
+**Runtime dependencies:** MongoDB and Redis are required by the server. Document processing additionally needs R2 credentials and a Gemini API key. Use the same Redis deployment for the API and workers; rate-limit counters are shared across instances using that Redis service.
+
+## Monitoring and document flows
+
+### Monitor lifecycle
 
 ```mermaid
-flowchart TD
-    A["User uploads PDF / DOCX / TXT / MD"] --> B["Validate file type & size"]
-    B --> C["Store source in Cloudflare R2"]
-    C --> D["Create document record and queue job"]
-    D --> E["Document worker downloads file"]
-    E --> F["Extract text and split into chunks"]
-    F --> G["Generate 768-dimensional Gemini embeddings"]
-    G --> H[("Store KnowledgeChunk records in MongoDB")]
+sequenceDiagram
+    actor User
+    participant API as Express API
+    participant DB as MongoDB
+    participant Queue as BullMQ / Redis
+    participant Worker as Monitor worker
+    participant Target as Target API
+
+    User->>API: Create monitor
+    API->>DB: Validate project ownership and save monitor
+    API->>Queue: Register recurring schedule and enqueue initial check
+    API-->>User: Monitor record (pending)
+    Queue->>Worker: Run scheduled check
+    Worker->>DB: Load monitor and project
+    Worker->>Target: Send configured request
+    Target-->>Worker: HTTP response or network error
+    Worker->>Worker: Compare status, latency, and response shape
+    Worker->>DB: Save check, state, counters, and lastCheckedAt
+    User->>API: Read monitor or check history
+    API->>DB: Fetch user-owned data
+    API-->>User: Current state and retained history
 ```
 
----
+- A monitor defaults to a five-minute interval and is enqueued for an initial check when created.
+- Changing its interval updates the recurring schedule and enqueues a check.
+- Pausing marks the monitor as paused; the worker skips it. Resuming enqueues a new check.
+- A check stores its HTTP status when available, response time, pass/fail result, and failure details.
+- Pass and fail counters track consecutive outcomes: the opposite counter resets after each result.
+- Check records expire after **30 minutes** through a MongoDB TTL index.
+- Optional cleanup settings can make a follow-up request to the target after a check. Configure this carefully; it can mutate target data.
 
-## 🧠 Core Domain Model
+### Document processing
 
-ApiGuard's data model is organized around ownership, projects, API monitors, monitoring history, incident records, and knowledge documents.
+```mermaid
+sequenceDiagram
+    actor User
+    participant API as Express API
+    participant R2 as Cloudflare R2
+    participant DB as MongoDB
+    participant Queue as BullMQ / Redis
+    participant Worker as Document worker
+    participant Gemini as Gemini
+
+    User->>API: Upload multipart files
+    API->>API: Validate file count, size, and MIME type
+    API->>R2: Store source file
+    API->>DB: Create document (processing)
+    API->>Queue: Enqueue document ID
+    API-->>User: Document record
+    Queue->>Worker: Process job (up to 3 attempts)
+    Worker->>DB: Load document
+    Worker->>R2: Download source
+    Worker->>Worker: Extract text and create chunks
+    loop For each chunk
+        Worker->>Gemini: Request 768-dimensional embedding
+        Gemini-->>Worker: Embedding vector
+    end
+    Worker->>DB: Save chunks and mark document ready
+    User->>API: Poll document status
+    API-->>User: processing, ready, or failed
+```
+
+- Each upload request accepts at most **5 files**, up to **10 MB per file**.
+- Supported extensions are PDF, DOCX, TXT, and MD. Text is split into chunks of about **1,000 characters** with **200 characters** of overlap.
+- Jobs use three attempts with exponential backoff starting at five seconds.
+- A failed job marks the document `failed` and records an error message; successful processing marks it `ready`.
+- The vector values are stored in MongoDB `KnowledgeChunk` documents. **A semantic search or retrieval endpoint is not currently exposed.**
+
+## Data model
 
 ```mermaid
 erDiagram
     USER ||--o{ PROJECT : owns
     USER ||--o{ MONITOR : owns
-    USER ||--o{ INCIDENT : owns
-    USER ||--o{ DOCUMENT : uploads
-    PROJECT ||--o{ MONITOR : contains
-    PROJECT ||--o{ DOCUMENT : groups
+    PROJECT ||--o{ MONITOR : groups
+    PROJECT ||--o{ DOCUMENT : contains
     MONITOR ||--o{ CHECK : records
-    MONITOR ||--o{ INCIDENT : generates
+    MONITOR ||--o{ INCIDENT : associated_with
     DOCUMENT ||--o{ KNOWLEDGE_CHUNK : produces
 
     USER {
-        ObjectId _id
-        string name
+        ObjectId id
+        string username
         string email
         string passwordHash
+        string role
     }
     PROJECT {
-        ObjectId _id
+        ObjectId id
         ObjectId userId
         string name
         string baseUrl
+        string auth
         boolean isPaused
-        object auth
     }
     MONITOR {
-        ObjectId _id
-        ObjectId userId
+        ObjectId id
         ObjectId projectId
         string name
         string method
         string path
         number expectedStatus
-        number maxResponseTime
+        number intervalMinutes
         string state
     }
     CHECK {
-        ObjectId _id
+        ObjectId id
         ObjectId monitorId
         boolean passed
-        number httpStatus "nullable for network failures"
+        number httpStatus
         number responseTime
         array failures
-        date createdAt
     }
     INCIDENT {
-        ObjectId _id
-        ObjectId userId
+        ObjectId id
         ObjectId monitorId
         string status
         array failures
-        string aiExplanation
-        array aiSolution
-        array aiSources
     }
     DOCUMENT {
-        ObjectId _id
-        ObjectId userId
+        ObjectId id
         ObjectId projectId
-        ObjectId monitorId
         string fileName
         string fileType
         string status
     }
     KNOWLEDGE_CHUNK {
-        ObjectId _id
+        ObjectId id
         ObjectId documentId
-        string projectId
-        string monitorId
-        string source
         string text
         array embeddings
     }
 ```
 
-### Collections
+| Model | Purpose |
+| --- | --- |
+| `User` | Account credentials and role. Passwords are persisted as bcrypt hashes. |
+| `Project` | User-owned API grouping, base URL, pause state, and authentication-mode data. |
+| `Monitor` | Request configuration, expected response, schedule, current state, and consecutive result counters. |
+| `Check` | One monitor execution and its outcome. Records expire after 30 minutes. |
+| `Incident` | Incident status and failure details. The API currently exposes this data read-only. |
+| `Document` | R2 object metadata and the `processing`, `ready`, or `failed` processing state. |
+| `KnowledgeChunk` | Extracted document text and its 768-dimensional embedding array. |
 
-| Collection       | Purpose                                                                                             |
-| ---------------- | --------------------------------------------------------------------------------------------------- |
-| `User`           | User account and login information.                                                                 |
-| `Project`        | API grouping, base URL, pause state, and authentication configuration.                              |
-| `Monitor`        | Endpoint configuration, expected response, check interval, and current state.                       |
-| `Check`          | Individual monitoring result and failure details.                                                   |
-| `Incident`       | Incident status, failure information, AI explanation, suggested fixes, and notification timestamps. |
-| `Document`       | Uploaded knowledge-file metadata and processing status.                                             |
-| `KnowledgeChunk` | Extracted text chunks and their 768-dimensional embeddings.                                         |
+Deleting a project or monitor also removes associated scheduled work and dependent check, incident, document, and chunk records. Source files are removed from R2 as part of the related deletion flow.
 
-### Monitor State Rules
-
-| Condition                         | Result                              |
-| --------------------------------- | ----------------------------------- |
-| New monitor                       | `pending`                           |
-| Failed check                      | `down`                              |
-| Successful check                  | `healthy`                           |
-| Monitor manually paused           | `isPaused = true`                   |
-| Pass/fail counter                  | Opposite counter resets to zero     |
-
-**Check history retention:** Check records use a `createdAt` TTL index and expire after 30 minutes.
-
----
-
-## 🔐 Authentication & Security
-
-Security is applied at the API boundary and throughout data access.
-
-- **Session-based authentication:** Login establishes a cookie-based authenticated session.
-- **Password protection:** Passwords are stored as hashes, never as plain text.
-- **Ownership enforcement:** Project and monitor operations use the authenticated session's user ID.
-- **Credential encryption:** Project authentication secrets are encrypted before being stored.
-- **Input validation:** Monitor and incident request parameters are validated by the API.
-
-> Rate limiting, CSRF protection, and outbound URL/SSRF controls are not implemented. Production deployments should add these controls, use HTTPS, secure cookie settings, and restrict access to infrastructure services.
-
----
-
-## 🔑 Project Authentication Modes
-
-Authentication can be configured at the project level and reused by its monitors.
-
-| Mode           | Configuration                                                  |
-| -------------- | -------------------------------------------------------------- |
-| `apiKey` | Uses a configured header name and API key secret. |
-| `login`  | Calls a login endpoint and extracts a token using `tokenPath`. |
-| `session` | Uses a login endpoint and session/cookie-based authentication. |
-
-Monitors can set `useAuth: false` to skip project authentication. Credentials are stored in encrypted form. The configured API-key header must be one of the supported values in the project model.
-
----
-
-## 📡 API Reference
+## API reference
 
 **Base path:** `/api`
 
-All endpoints require authentication except health, registration, and login. JSON is used for request and response bodies, except file uploads, which use `multipart/form-data`.
+**Content types:** JSON for regular requests; `multipart/form-data` for document uploads.
 
-### Standard Response Format
+### Access and session behavior
 
-**Success**
+| Access | Endpoints |
+| --- | --- |
+| Public | `GET /health`, `POST /auth/register`, `POST /auth/login`, `POST /auth/change-password` |
+| Session cookie | `POST /auth/logout`, `GET /auth/me` |
+| Authenticated session | Projects, monitors, documents, incidents, and dashboard endpoints |
+
+Login establishes the `sid` cookie. Browser clients should send requests with credentials enabled (for example, `credentials: "include"` in `fetch`). The cookie is `HttpOnly`, uses `SameSite=Lax`, and is marked `Secure` in production. Password changes verify the submitted email and current password.
+
+### Authentication
+
+| Method | Endpoint | Description |
+| --- | --- | --- |
+| `GET` | `/health` | Health-check response; excluded from the global rate limit. |
+| `POST` | `/auth/register` | Create an account with `username`, `email`, `password`, and `repeatPassword`. |
+| `POST` | `/auth/login` | Authenticate with `email` and `password`, then establish a session. |
+| `POST` | `/auth/logout` | Destroy the current session. |
+| `POST` | `/auth/change-password` | Verify `email` and `oldPassword`, then apply `newPassword`. |
+| `GET` | `/auth/me` | Return the current session user. |
+
+Registration requires a username of 3–50 characters and a password of at least 6 characters. The email must be valid and account identifiers must be unique.
+
+### Projects
+
+| Method | Endpoint | Description |
+| --- | --- | --- |
+| `GET` | `/projects` | List the signed-in user's projects. |
+| `POST` | `/projects` | Create a project. |
+| `GET` | `/projects/:projectId` | Read a project. |
+| `PUT` | `/projects/:projectId` | Update project fields. |
+| `PATCH` | `/projects/:projectId` | Set project `isPaused` to a boolean. |
+| `POST` | `/projects/:projectId/test-auth` | Test the configured target authentication. |
+| `DELETE` | `/projects/:projectId` | Delete a project and its associated resources. |
+
+Project creation requires `name`, `baseUrl`, and `auth`. The accepted authentication modes are `apiKey`, `login`, and `session`. Target credentials are encrypted before persistence.
+
+An API-key project also requires `headerName`, `encryptedToken`, and `testApiUrl`. Despite the request field name, provide the token value; the backend encrypts it before storing it.
+
+Both `login` and `session` modes require `loginUrl`, the username and password values (`usernameField`, `passwordField`), and the target request's username/password property names (`usernameKey`, `passwordKey`). Login mode additionally requires `tokenPath`; session mode requires `cookieName`.
+
+Example login-mode project body:
+
+```json
+{
+  "name": "Protected API",
+  "baseUrl": "https://api.example.com",
+  "auth": "login",
+  "loginUrl": "/auth/login",
+  "usernameField": "monitor@example.com",
+  "passwordField": "replace-with-target-password",
+  "usernameKey": "email",
+  "passwordKey": "password",
+  "tokenPath": "data.accessToken"
+}
+```
+
+Supported `tokenPath` values are `token`, `accessToken`, `data.token`, `data.accessToken`, and `user.auth.jwt`. The values of `usernameKey` and `passwordKey` are the JSON property names expected by the target's login endpoint.
+
+### Monitors
+
+| Method | Endpoint | Description |
+| --- | --- | --- |
+| `GET` | `/projects/:projectId/monitors` | List monitors for a project. |
+| `POST` | `/projects/:projectId/monitors` | Create a monitor and schedule its first check. |
+| `GET` | `/monitors/:id` | Read a monitor. |
+| `PATCH` | `/monitors/:id` | Update monitor fields. |
+| `PATCH` | `/monitors/:id/pause` | Toggle the monitor's pause state. |
+| `POST` | `/monitors/:id/check` | Run an immediate manual check. |
+| `GET` | `/monitors/:id/checks?page=1&limit=10` | Read paginated check history. |
+| `DELETE` | `/monitors/:id` | Delete a monitor and its associated data. |
+
+Monitor creation requires `name`, `method`, and `path`. The project ID comes from the URL. Optional fields include:
+
+| Field | Behavior |
+| --- | --- |
+| `expectedStatus` | Expected HTTP status; defaults to `200`; valid range `100–599`. |
+| `maxResponseTime` | Maximum allowed response time in milliseconds; defaults to `5000`. |
+| `intervalMinutes` | Positive integer schedule interval; defaults to `5`. |
+| `useAuth` | Use the project's authentication; defaults to `true`. |
+| `body` | Request body string for the configured method. |
+| `encryptedHeaders` | Encrypted custom-header configuration. |
+| `sampleResponse` | Optional JSON response sample used to compare response shape. |
+| `idPath`, `cleanUp` | Optional ID extraction and follow-up cleanup request configuration. |
+
+Supported monitor methods are `GET`, `POST`, `PUT`, `PATCH`, and `DELETE`. Check-history pagination defaults to page `1` and limit `10`; the maximum limit is `100`.
+
+Example:
+
+```json
+{
+  "name": "Health endpoint",
+  "method": "GET",
+  "path": "/health",
+  "useAuth": false,
+  "expectedStatus": 200,
+  "maxResponseTime": 1500,
+  "intervalMinutes": 5,
+  "sampleResponse": "{\"status\":\"ok\"}"
+}
+```
+
+### Documents
+
+| Method | Endpoint | Description |
+| --- | --- | --- |
+| `POST` | `/documents/:projectId` | Upload up to five files as multipart fields named `files`. Optional `monitorId` query associates files with a monitor. |
+| `GET` | `/documents/:projectId/documents` | Return signed download URLs for project documents. Optional `monitorId` query filters by monitor. |
+| `GET` | `/documents/:projectId/:documentId/status` | Read the document's processing status and error, if any. |
+| `DELETE` | `/documents/:projectId/:documentId` | Delete the source file and associated chunks. Optional `monitorId` scopes the document to a monitor. |
+
+Successful upload responses return document records immediately; processing continues in the background. Signed download URLs expire after **one hour**.
+
+### Incidents and dashboard
+
+| Method | Endpoint | Description |
+| --- | --- | --- |
+| `GET` | `/incidents?status=open&projectId=:projectId` | List incidents with optional `status` (`open`, `resolved`, or `ignored`) and project filters. |
+| `GET` | `/incidents/:id` | Read one incident owned by the signed-in user. |
+| `GET` | `/dashboard/summary` | Count total, healthy, down, paused monitors, and open incidents. |
+
+These routes are read-only. There are no incident creation, resolution, notification, or AI-analysis endpoints in the current backend. Monitor failures do not automatically create incidents.
+
+### Request and response examples
+
+Register:
+
+```http
+POST /api/auth/register
+Content-Type: application/json
+```
+
+```json
+{
+  "username": "alex",
+  "email": "alex@example.com",
+  "password": "replace-this-password",
+  "repeatPassword": "replace-this-password"
+}
+```
+
+Login:
+
+```http
+POST /api/auth/login
+Content-Type: application/json
+```
+
+```json
+{
+  "email": "alex@example.com",
+  "password": "replace-this-password"
+}
+```
+
+Most successful responses use:
 
 ```json
 {
   "success": true,
+  "message": "Request completed",
   "data": {}
 }
 ```
 
-**Error**
+Document endpoints currently use a `status: "success"` field instead of `success: true`. Errors use:
 
 ```json
 {
   "success": false,
-  "message": "Name is required"
+  "message": "A helpful error message"
 }
 ```
 
-### Authentication
+| HTTP status | Meaning |
+| --- | --- |
+| `200` | Request completed. |
+| `201` | Resource created. |
+| `400` | Invalid request data. |
+| `401` | Invalid credentials or missing authentication. |
+| `403` | Authenticated user does not own the requested resource. |
+| `404` | Resource not found. |
+| `409` | Conflict, such as deleting a document while it is actively processing. |
+| `413` | Upload exceeds the configured file-size limit. |
+| `429` | Rate limit exceeded. |
+| `500` | Unexpected server error. |
 
-| Method | Endpoint         | Description                                  |
-| ------ | ---------------- | -------------------------------------------- |
-| `POST` | `/auth/register` | Create an account.                           |
-| `POST` | `/auth/login`    | Authenticate and establish a session cookie. |
-| `POST` | `/auth/logout`   | End the current session.                     |
-| `POST` | `/auth/change-password` | Change a password using email and current password. |
-| `GET`  | `/auth/me`       | Return the authenticated user or `401`.      |
+## Security and operating limits
 
-### Projects
+### Rate limits
 
-| Method   | Endpoint                  | Description                               |
-| -------- | ------------------------- | ----------------------------------------- |
-| `GET`    | `/projects`               | List the user's projects.                 |
-| `POST`   | `/projects`               | Create a project.                         |
-| `GET`    | `/projects/:id`           | Get project details.                      |
-| `PUT`    | `/projects/:id`           | Update project fields.                    |
-| `PATCH`  | `/projects/:id`           | Set project pause state with `isPaused`.  |
-| `POST`   | `/projects/:id/test-auth` | Test project authentication.              |
-| `DELETE` | `/projects/:id`           | Delete a project and its associated data. |
+Rate limits are keyed by client IP and stored in Redis. All `/api` routes except `/api/health` share the global limit; selected routes also have stricter route-specific limits. Successful login responses do not consume the failed-login allowance.
 
-### Monitors
+| Operation | Limit |
+| --- | --- |
+| API requests | 300 per 15 minutes |
+| Failed login attempts | 5 per 15 minutes |
+| Registration attempts | 10 per hour |
+| Password-change attempts | 5 per 15 minutes |
+| Project authentication tests | 10 per 15 minutes |
+| Manual monitor checks | 30 per minute |
+| Document upload requests | 10 per hour |
 
-| Method   | Endpoint                        | Description                       |
-| -------- | ------------------------------- | --------------------------------- |
-| `GET`    | `/projects/:projectId/monitors` | List a project's monitors.        |
-| `POST`   | `/projects/:projectId/monitors` | Add a monitor.                    |
-| `GET`    | `/monitors/:id`                 | Get monitor details.              |
-| `PATCH`  | `/monitors/:id`                 | Update monitor configuration.     |
-| `PATCH`  | `/monitors/:id/pause`           | Pause or resume a monitor.        |
-| `POST`   | `/monitors/:id/check`           | Trigger a manual check.           |
-| `GET`    | `/monitors/:id/checks?page=1`   | Retrieve paginated check history. |
-| `DELETE` | `/monitors/:id`                 | Delete a monitor.                 |
+Configure Redis with the `noeviction` max-memory policy so counters are not evicted before their windows expire. Behind a reverse proxy, configure Express to trust only the actual proxy hop(s); do not trust arbitrary forwarded IP headers.
 
-### Incidents & Dashboard
+### Security notes
 
-| Method | Endpoint                            | Description                                                             |
-| ------ | ----------------------------------- | ----------------------------------------------------------------------- |
-| `GET`  | `/incidents?status=open&projectId=` | List incidents with optional filters.                                   |
-| `GET`  | `/incidents/:id`                    | Get a stored incident record.                                             |
-| `GET`  | `/dashboard/summary`                | Get total, healthy, down, paused, and open-incident counts.             |
+- User passwords use bcrypt; target project credentials are encrypted with `CRYPTR_SECRET`.
+- Project, monitor, document, and incident reads are scoped to the signed-in user's ownership.
+- Session cookies are `HttpOnly`; production cookies use `Secure`.
+- Keep `.env` out of source control and use unique, high-entropy session and encryption secrets.
+- Target URLs and uploaded files are user-controlled inputs. Dedicated outbound network/SSRF protections are not implemented; restrict access to trusted target APIs and do not expose the service to untrusted users without additional controls.
+- CSRF protections are not implemented. Review the authentication and deployment model before exposing cookie-authenticated APIs publicly.
+- Do not commit test credentials, API keys, R2 credentials, or Gemini keys.
 
-> These are read-only endpoints. Monitor failures do not currently create or resolve incidents.
+## Setup
 
-### Documents
+### Requirements
 
-| Method   | Endpoint                         | Description                                   |
-| -------- | -------------------------------- | --------------------------------------------- |
-| `POST`   | `/documents/:projectId`                 | Upload up to five files as multipart `files` fields. |
-| `GET`    | `/documents/:projectId/documents`       | Return signed download URLs for project files. |
-| `GET`    | `/documents/:projectId/:documentId/status` | Read processing state and any processing error. |
-| `DELETE` | `/documents/:projectId/:documentId`     | Delete a document and its chunks; optional `monitorId` query. |
+- Node.js and npm compatible with the installed dependencies.
+- MongoDB.
+- Redis (BullMQ emits a warning unless its eviction policy is `noeviction`).
+- Cloudflare R2 bucket and credentials for document storage.
+- Gemini API key for document embeddings.
 
-### Request Headers
-
-| Header                           | Usage                                                       |
-| -------------------------------- | ----------------------------------------------------------- |
-| `Content-Type: application/json` | JSON request bodies.                                        |
-| `Cookie`                         | Browser-managed authenticated session cookie.               |
-| `Origin`                         | Browser origin allowed by the configured CORS origin.       |
-
-### HTTP Status Codes
-
-| Status | Meaning                                             |
-| ------ | --------------------------------------------------- |
-| `200`  | Successful request.                                 |
-| `201`  | Resource created.                                   |
-| `400`  | Invalid input.                                      |
-| `401`  | Authentication required or invalid.                 |
-| `403`  | Resource access is forbidden.                       |
-| `404`  | Resource not found or not owned by the user.        |
-| `413`  | File too large.                                     |
-| `500`  | Internal server error.                              |
-
----
-
-## 📂 Document Processing Limits
-
-| Rule                        | Limit                           |
-| --------------------------- | ------------------------------- |
-| Supported formats           | PDF, DOCX, TXT, MD              |
-| Files per upload request    | Up to 5                         |
-| Maximum file size           | 10 MB per file                  |
-| Initial response            | `201 Created`                   |
-| Processing states           | `processing`, `ready`, `failed` |
-
----
-
-## ⚙️ Monitoring Behaviour
-
-- Default scheduled interval: **5 minutes**.
-- Monitors support `GET`, `POST`, `PUT`, `PATCH`, and `DELETE`.
-- The scheduler uses each monitor's `intervalMinutes`; the default is five minutes.
-- A check evaluates the expected HTTP status, maximum response time, and optional response structure.
-- Each completed check updates the monitor state and is stored in check history; pass/fail counts reset on the opposite result.
-- Paused monitors are skipped by the worker. Manual checks are not rate-limited.
-- Deleting a monitor removes its checks, incidents, scheduled job, and monitor-scoped documents.
-- Monitor failures currently do not create or resolve incidents automatically.
-
----
-
-## 🖼️ Screenshots
-
-Add your actual application screenshots to `docs/images/` and update the paths below. These are intentionally left as image placeholders.
-
-| Screen              | Image placeholder                    |
-| ------------------- | ------------------------------------ |
-| Dashboard           | `./docs/images/dashboard.png`        |
-| Projects            | `./docs/images/projects.png`         |
-| Monitor details     | `./docs/images/monitor-details.png`  |
-| Incident details    | `./docs/images/incident-details.png` |
-| Knowledge documents | `./docs/images/documents.png`        |
-
-<!--
-Example:
-<p align="center">
-  <img src="./docs/images/dashboard.png" alt="ApiGuard Dashboard" width="90%">
-</p>
--->
-
----
-
-## 🚀 Getting Started
-
-This repository contains the Node.js backend only. The API server starts both BullMQ workers; no separate worker command is needed.
-
-### Prerequisites
-
-- Node.js 20 or newer
-- npm
-- MongoDB
-- Redis configured with the `noeviction` max-memory policy (BullMQ warns when Redis uses an eviction policy)
-- Cloudflare R2 bucket and credentials
-- Gemini API key for document embeddings
-
-### Installation
+### Install
 
 ```bash
-# Clone the repository
-git clone YOUR_REPOSITORY_URL
-
-# Move into the project directory
+git clone <your-repository-url>
 cd ApiGuard
-
-npm install
+npm ci
 ```
 
-### Environment Variables
+Copy `.env.example` to `.env` and replace the placeholders with values for your environment. The `.env` file is ignored by Git.
 
-Create a `.env` file in the repository root. Do not commit real credentials.
+PowerShell:
 
-```env
-PORT=3030
-NODE_ENV=development
-MONGOURI=mongodb://localhost:27017/apiguard
-REDIS_URL=redis://localhost:6379
-SESSION_SECRET=replace-with-a-long-random-secret
-FRONTEND_URL=http://localhost:5173
-CRYPTR_SECRET=replace-with-a-long-random-secret
-GEMINI_API_KEY=your-gemini-api-key
-R2_ENDPOINT=https://<account-id>.r2.cloudflarestorage.com
-R2_ACCESS_KEY_ID=your-r2-access-key
-R2_SECRET_ACCESS_KEY=your-r2-secret-key
-R2_BUCKET_NAME=your-r2-bucket
+```powershell
+Copy-Item .env.example .env
 ```
 
-### Run Locally
+macOS/Linux:
+
+```bash
+cp .env.example .env
+```
+
+### Configure environment
+
+| Variable | Required | Purpose |
+| --- | --- | --- |
+| `PORT` | No | HTTP port; defaults to `3030`. |
+| `NODE_ENV` | No | Set to `production` to enable secure session cookies. |
+| `FRONTEND_URL` | Recommended | Single frontend origin allowed by CORS. |
+| `MONGOURI` | Yes | MongoDB connection URI; also used for session storage. |
+| `REDIS_URL` | Yes | Redis connection used by BullMQ and rate limiting. |
+| `SESSION_SECRET` | Yes | Signs the browser session cookie; use a long random value. |
+| `CRYPTR_SECRET` | Yes | Encrypts project authentication secrets. Keep stable to decrypt existing credentials. |
+| `GEMINI_API_KEY` | Yes for document processing | Gemini API key used to generate embeddings. |
+| `R2_ENDPOINT` | Yes for document storage | Cloudflare account R2 endpoint. |
+| `R2_ACCESS_KEY_ID` | Yes for document storage | R2 access key. |
+| `R2_SECRET_ACCESS_KEY` | Yes for document storage | R2 secret key. |
+| `R2_BUCKET_NAME` | Yes for document storage | Existing R2 bucket name. |
+
+The server loads `.env` at startup, connects to MongoDB, starts both workers, and then listens on `PORT`. No separate worker process is required for local development.
+
+### Start the API
 
 ```bash
 npm start
 ```
 
-Run the focused test suite with `npm test`. The frontend is a separate project and is not started by this repository.
+The health endpoint is available at `http://localhost:3030/api/health` unless `PORT` is changed. The API base path is `/api`.
+
+For browser clients, configure the frontend origin in `FRONTEND_URL` and send cookie credentials on requests. For production, terminate HTTPS at a trusted proxy, configure proxy trust explicitly in Express, secure MongoDB/Redis/R2 access, and use Redis `noeviction`.
+
+## Testing
+
+Run the project's Node.js test suite:
+
+```bash
+npm test
+```
+
+The current tests cover monitor response evaluation, document chunking and unsupported file types, and conversion of an R2 response body into a buffer. Tests requiring live MongoDB, Redis, R2, or Gemini credentials are not part of the default test suite.
+
+For an end-to-end smoke test after starting the services:
+
+1. Request `GET /api/health`.
+2. Register and log in; retain the returned `sid` cookie.
+3. Create a project and an unauthenticated monitor for a test endpoint you control.
+4. Read the monitor and its check history.
+5. Upload a small supported document and poll its status until `ready` or `failed`.
+6. Delete the test monitor/project and confirm their associated resources are removed.
+
+Only monitor systems you own or are authorized to test. Use synthetic data and disposable credentials for integration checks.
+
+## Project layout
+
+```text
+.
+├── app.js
+├── server.js
+├── cloudflareTest.js     # Optional R2 bucket connectivity check
+├── server/
+│   ├── collection/       # Mongoose models
+│   ├── config/           # Environment, MongoDB, Redis, Gemini configuration
+│   ├── controller/       # HTTP request handlers
+│   ├── middleware/       # Authentication, uploads, rate limits, errors
+│   ├── queue/            # BullMQ queue definitions
+│   ├── routes/           # REST route registration
+│   ├── service/          # Monitoring, projects, documents, embeddings
+│   ├── utils/            # Shared validation and processing helpers
+│   └── worker/           # Monitor and document workers
+├── test/                 # Node.js test suite
+├── .env.example          # Safe environment template
+├── package.json
+└── README.md
+```
+
+## Current scope and production checklist
+
+### Implemented
+
+- Session-based user registration, login, logout, and password change.
+- User-owned project and monitor CRUD operations.
+- Recurring and manual monitor checks with result history.
+- R2 document upload, download URL generation, deletion, and asynchronous processing.
+- Gemini embedding generation and MongoDB chunk persistence.
+- Read-only incident and dashboard-summary APIs.
+- Redis-backed global and route-specific rate limits.
+
+### Not currently implemented
+
+- Frontend application.
+- Automatic incident creation or resolution from monitor outcomes.
+- Incident notifications, email delivery, or AI incident analysis.
+- Semantic search or retrieval over stored document embeddings.
+- Dedicated outbound SSRF/network policy and CSRF protection.
+- Production deployment manifests or infrastructure provisioning.
+
+### Before production
+
+- [ ] Set strong, unique `SESSION_SECRET` and `CRYPTR_SECRET` values and store them in a secret manager.
+- [ ] Configure Redis with `noeviction` and validate its availability/monitoring.
+- [ ] Set exact CORS origin(s), HTTPS, and trusted proxy hops.
+- [ ] Restrict monitor targets to authorized systems and add SSRF/network egress controls.
+- [ ] Decide and implement a CSRF strategy for browser session requests.
+- [ ] Add integration tests for MongoDB, Redis queues, R2, and Gemini.
+- [ ] Define backup, retention, logging, alerting, and deployment procedures.
+- [ ] Add a license before distributing the project publicly.
+
+## Contributing
+
+1. Create a focused branch.
+2. Keep changes consistent with the existing JavaScript and service/controller patterns.
+3. Add or update tests for behavior changes.
+4. Run `npm test` and review `git diff --check`.
+5. Document API or configuration changes in this README and `.env.example`.
 
 ---
-
-## 🗺️ Roadmap
-
-The following items are potential areas for future development, not claims about currently implemented functionality.
-
-- [ ] Finalize production deployment and public demo.
-- [ ] Add automated test coverage for API, worker, and incident workflows.
-- [ ] Add operational metrics and worker observability.
-- [ ] Implement automatic incident lifecycle, knowledge retrieval, and notification workflows.
-- [ ] Add team collaboration and role-based access if required.
-
----
-
-## 🧪 Quality & Engineering Principles
-
-- Validate all incoming data on the backend.
-- Keep user ownership checks server-side.
-- Keep credentials encrypted and out of API responses.
-- Separate request/response handling from background processing.
-- Keep monitor check history bounded through TTL retention.
-- Treat user-provided URLs and uploaded files as untrusted input.
-
----
-
-## 🤝 Contributing
-
-Contributions, suggestions, and issue reports are welcome.
-
-1. Fork the repository.
-2. Create a feature branch.
-3. Keep changes focused and documented.
-4. Add or update tests where applicable.
-5. Open a pull request with a clear description of the change.
-
----
-
-## 👨‍💻 Developed By
 
 <div align="center">
 
-### **SMA STUDIO**
-
-_Smart Modern Architecture_
-
-**Building modern software experiences with scalable engineering and intelligent automation.**
-
-</div>
-
----
-
-## 📄 License
-
-Add the project's chosen license here before public distribution (for example, MIT). Until a license is added to the repository, all rights remain with the copyright holder.
-
----
-
-<div align="center">
-
-**ApiGuard** — Observe. Understand. Recover. 🛡️
-
-<sub>Designed and documented by SYED MUNEEB (SMA STUDIO)</sub>
+**ApiGuard** · Observe. Understand. Improve.
 
 </div>

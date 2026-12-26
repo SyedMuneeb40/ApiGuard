@@ -6,13 +6,22 @@ import {
   changeUserPassword,
   getCurrentUser,
 } from "../controller/authController.js";
+import {
+  loginRateLimiter,
+  passwordChangeRateLimiter,
+  registrationRateLimiter,
+} from "../middleware/rateLimiters.js";
 
 const authRouter = express.Router();
 
-authRouter.post("/register", register);
-authRouter.post("/login", Login);
+authRouter.post("/register", registrationRateLimiter, register);
+authRouter.post("/login", loginRateLimiter, Login);
 authRouter.post("/logout", Logout);
-authRouter.post("/change-password", changeUserPassword);
+authRouter.post(
+  "/change-password",
+  passwordChangeRateLimiter,
+  changeUserPassword,
+);
 authRouter.get("/me", getCurrentUser);
 
 export default authRouter;

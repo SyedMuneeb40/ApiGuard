@@ -13,6 +13,11 @@ const { getMonitorCheckFailures } = await import(
 );
 const streamToBuffer = (await import("../server/utils/streamToBuffer.js"))
   .default;
+const { buildLoginProjectData } = await import(
+  "../server/utils/buildLoginProjectData.js"
+);
+const mongoose = (await import("mongoose")).default;
+const { loginAuth } = await import("../server/collection/discriminatorModels.js");
 
 const tempDirectory = await fs.mkdtemp(path.join(os.tmpdir(), "apiguard-test-"));
 after(async () => {
@@ -87,4 +92,28 @@ test("R2 response bodies are converted to a Buffer", async () => {
 
   assert.ok(Buffer.isBuffer(result));
   assert.equal(result.toString("utf8"), "API");
+});
+
+test("login project data maps credentials and satisfies the login schema", async () => {
+  const projectData = buildLoginProjectData({
+    userId: new mongoose.Types.ObjectId(),
+    baseUrl: "https://api.example.com",
+    name: "Example API",
+    loginUrl: "/auth/login",
+    usernameField: "test@example.com",
+    passwordField: "test-password",
+    usernameKey: "email",
+    passwordKey: "password",
+    tokenPath: "data.accessToken",
+  });
+
+  assert.equal(projectData.auth, "login");
+  assert.equal(projectData.usernameKey, "email");
+  assert.equal(projectData.passwordKey, "password");
+  assert.deepEqual(projectData.encryptedSecret, [
+    "test@example.com",
+    "test-password",
+  ]);
+  const project = new loginAuth(projectData);
+  await project.validate();
 });
