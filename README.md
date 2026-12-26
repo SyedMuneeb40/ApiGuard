@@ -2,16 +2,16 @@
 
 # 🛡️ ApiGuard
 
-### Intelligent API Monitoring · AI-Powered Incident Insights · Automated Recovery Alerts
+### API Monitoring · Queued Document Processing · Gemini Embeddings
 
 <p>
   <img src="https://img.shields.io/badge/Status-Project%20Documentation-6C5CE7?style=for-the-badge" alt="Project documentation">
   <img src="https://img.shields.io/badge/Architecture-Event--Driven-0984E3?style=for-the-badge" alt="Event driven architecture">
-  <img src="https://img.shields.io/badge/AI-RAG%20%2B%20OpenAI-00B894?style=for-the-badge" alt="RAG and OpenAI">
+  <img src="https://img.shields.io/badge/AI-Gemini%20Embeddings-00B894?style=for-the-badge" alt="Gemini embeddings">
 </p>
 
 <p>
-  <strong>Monitor your APIs. Understand incidents. Recover with confidence.</strong>
+  <strong>Monitor APIs and process operational documents.</strong>
 </p>
 
 <p>
@@ -36,7 +36,7 @@
 | -------------------- | ----------------------- |
 | **Live Application** | `ADD_LIVE_APP_URL_HERE` |
 | **Backend API**      | `ADD_API_URL_HERE`      |
-| **API Base Path**    | `/api/v1`               |
+| **API Base Path**    | `/api`                  |
 
 > Replace the placeholders above when the application is deployed.
 
@@ -44,11 +44,11 @@
 
 ## 📌 Overview
 
-**ApiGuard** is an API monitoring and incident intelligence platform designed to help developers keep track of their external and internal API services.
+**ApiGuard** is an API monitoring and knowledge-document backend designed to help developers keep track of external and internal API services.
 
-Users can organize endpoints into projects, configure authentication, define expected response structures, and schedule automated health checks. When an API starts failing, ApiGuard records the failure, creates an incident, uses AI with relevant knowledge-base context to explain the problem, and sends an alert email with suggested troubleshooting steps. When the API recovers, a recovery notification is sent.
+Users can organize endpoints into projects, configure authentication, define response expectations, and schedule automated health checks. Each check updates monitor state and history. Document uploads are stored in R2, processed by a background worker, and persisted as text chunks with embeddings.
 
-The platform combines a MERN-based application with background processing, RabbitMQ, Retrieval-Augmented Generation (RAG), and OpenAI-powered analysis.
+The backend uses Express, MongoDB, BullMQ with Redis, Cloudflare R2 document storage, and Gemini embeddings. Incident listing and dashboard APIs are present; automatic incident creation, RAG retrieval, AI incident analysis, and email notifications are not implemented yet.
 
 ### 🎯 The Problem It Solves
 
@@ -63,10 +63,9 @@ The platform combines a MERN-based application with background processing, Rabbi
 1. Group APIs into manageable projects.
 2. Configure endpoints and their authentication requirements.
 3. Run scheduled health checks in the background.
-4. Compare actual responses against the expected status and response structure.
-5. Track consecutive failures and recovery states.
-6. Generate AI-assisted incident explanations using relevant knowledge sources.
-7. Notify users when an incident opens and when service recovers.
+4. Compare responses against expected status, response time, and optional structure.
+5. Persist check history and current monitor state.
+6. Process PDF, DOCX, TXT, and Markdown documents into embedding chunks.
 
 ---
 
@@ -95,18 +94,18 @@ The platform combines a MERN-based application with background processing, Rabbi
   </tr>
   <tr>
     <td>
-      <h3>🤖 AI Incident Intelligence</h3>
-      Generate incident explanations and suggested fixes with relevant knowledge-base context.
+      <h3>🤖 Incident APIs</h3>
+      List incidents and retrieve dashboard summaries; automatic incident creation and AI analysis are not implemented.
     </td>
     <td>
-      <h3>📚 RAG Knowledge Base</h3>
-      Upload PDF, TXT, and Markdown documents for parsing, chunking, and retrieval.
+      <h3>📚 Document Embeddings</h3>
+      Upload PDF, DOCX, TXT, and Markdown files for parsing, chunking, and embedding.
     </td>
   </tr>
   <tr>
     <td>
-      <h3>📨 Alert & Recovery Emails</h3>
-      Send an incident alert when an API goes down and a recovery email when it becomes healthy.
+      <h3>📨 Document Processing</h3>
+      Track document processing through `processing`, `ready`, and `failed` states.
     </td>
     <td>
       <h3>📈 Monitoring Dashboard</h3>
@@ -123,26 +122,25 @@ The platform combines a MERN-based application with background processing, Rabbi
 
 | Area                  | Technology                           |
 | --------------------- | ------------------------------------ |
-| Frontend              | React.js                             |
+| Frontend              | Not included in this repository     |
 | Backend               | Node.js, Express.js                  |
 | Database              | MongoDB                              |
 | Background processing | Background jobs / worker             |
-| Messaging             | RabbitMQ                             |
-| AI integration        | OpenAI                               |
-| Knowledge retrieval   | Retrieval-Augmented Generation (RAG) |
+| Messaging             | BullMQ with Redis                    |
+| Embedding model       | Gemini `gemini-embedding-001`        |
+| Document storage      | Cloudflare R2                        |
 | Vector representation | 768-dimensional embeddings           |
 | API format            | REST, JSON                           |
-| File ingestion        | PDF, TXT, Markdown                   |
+| File ingestion        | PDF, DOCX, TXT, Markdown             |
 
 ### Stack at a Glance
 
 <p>
-  <img src="https://img.shields.io/badge/React-Frontend-61DAFB?style=flat-square&logo=react&logoColor=20232A" alt="React">
   <img src="https://img.shields.io/badge/Node.js-Runtime-339933?style=flat-square&logo=nodedotjs&logoColor=white" alt="Node.js">
   <img src="https://img.shields.io/badge/Express-Backend-000000?style=flat-square&logo=express&logoColor=white" alt="Express">
   <img src="https://img.shields.io/badge/MongoDB-Database-47A248?style=flat-square&logo=mongodb&logoColor=white" alt="MongoDB">
-  <img src="https://img.shields.io/badge/RabbitMQ-Messaging-FF6600?style=flat-square&logo=rabbitmq&logoColor=white" alt="RabbitMQ">
-  <img src="https://img.shields.io/badge/OpenAI-AI%20Integration-412991?style=flat-square&logo=openai&logoColor=white" alt="OpenAI">
+  <img src="https://img.shields.io/badge/Redis-BullMQ%20Queues-DC382D?style=flat-square&logo=redis&logoColor=white" alt="Redis and BullMQ">
+  <img src="https://img.shields.io/badge/Gemini-Embeddings-4285F4?style=flat-square&logo=googlegemini&logoColor=white" alt="Gemini embeddings">
 </p>
 
 ---
@@ -155,14 +153,14 @@ ApiGuard separates user-facing API operations from scheduled monitoring and docu
 
 ```mermaid
 flowchart TB
-    U["👤 User"] --> FE["React Frontend"]
-    FE <-->|"HTTPS / JSON"| API["Express REST API<br/>/api/v1"]
+    U["👤 User"] --> FE["Separate Frontend"]
+    FE <-->|"HTTPS / JSON"| API["Express REST API<br/>/api"]
 
     API --> AUTH["Authentication &<br/>Session / Cookie"]
     API --> DB[("MongoDB")]
     API --> DOC["Document Upload<br/>& Processing Request"]
 
-    DOC --> MQ["RabbitMQ"]
+    DOC --> MQ["BullMQ / Redis"]
     MQ --> DW["Document Processing Worker"]
     DW --> PARSE["Parse · Chunk · Embed"]
     PARSE --> KB[("Knowledge Chunks<br/>768-D Embeddings")]
@@ -174,27 +172,20 @@ flowchart TB
     MW --> VALIDATE["Status & Response<br/>Validation"]
     VALIDATE --> DB
 
-    MW --> INCIDENT["Incident Lifecycle"]
-    INCIDENT --> RAG["RAG Retrieval"]
-    KB --> RAG
-    RAG --> AI["OpenAI Analysis"]
-    AI --> INCIDENT
-    INCIDENT --> EMAIL["Email Notifications<br/>Alert / Recovery"]
 ```
 
 ### Main Components
 
 | Component          | Responsibility                                                                                               |
 | ------------------ | ------------------------------------------------------------------------------------------------------------ |
-| React frontend     | Provides the user interface for projects, monitors, incidents, documents, and dashboard data.                |
+| Frontend           | Not included in this repository; the documented API can be used to build one.                                |
 | Express API        | Exposes REST endpoints, validates requests, enforces authentication, and applies ownership checks.           |
 | MongoDB            | Stores users, projects, monitors, checks, incidents, documents, and knowledge chunks.                        |
-| Monitoring worker  | Executes scheduled API checks, validates responses, updates monitor state, and manages incident transitions. |
-| RabbitMQ           | Provides messaging infrastructure for asynchronous/background workflows.                                     |
+| Monitoring worker  | Executes scheduled API checks, validates responses, updates monitor state, and stores check history.         |
+| BullMQ / Redis     | Runs recurring monitor checks and asynchronous document-processing jobs.                                      |
 | Document worker    | Processes uploaded knowledge files and prepares searchable chunks and embeddings.                            |
-| RAG layer          | Retrieves relevant knowledge chunks for incident analysis.                                                   |
-| OpenAI integration | Produces AI-assisted incident explanations and suggested solutions.                                          |
-| Email service      | Delivers incident and recovery notifications.                                                                |
+| Gemini             | Generates 768-dimensional embeddings for extracted document chunks.                                          |
+| Cloudflare R2      | Stores source files uploaded through the documents API.                                                       |
 
 ### 🔄 Monitoring Workflow
 
@@ -207,42 +198,30 @@ flowchart TD
     E --> F{"Validation passed?"}
     F -->|Yes| G["Save successful check"]
     F -->|No| H["Save failed check"]
-    G --> I{"2 consecutive passes?"}
-    H --> J{"2 consecutive failures?"}
-    I -->|Yes| K["Set monitor to healthy"]
-    I -->|No| L["Keep current state"]
-    J -->|Yes| M["Set monitor to down"]
-    J -->|No| L
-    M --> N["Create / update incident"]
-    N --> O["Retrieve relevant RAG context"]
-    O --> P["Generate AI explanation & solution"]
-    P --> Q["Send incident alert email"]
-    K --> R["Resolve open incident"]
-    R --> S["Send recovery email"]
+    G --> I["Set healthy; increment pass count"]
+    H --> J["Set down; increment failure count"]
+    I --> K["Persist check history"]
+    J --> K
 ```
 
-### 📚 Knowledge Ingestion & RAG Flow
+### 📚 Knowledge Document Processing Flow
 
 ```mermaid
 flowchart TD
-    A["User uploads PDF / TXT / MD"] --> B["Validate file type & size"]
-    B --> C["Create document record"]
-    C --> D["Queue background processing"]
-    D --> E["Extract text"]
-    E --> F["Split text into chunks"]
-    F --> G["Generate 768-dimensional embeddings"]
-    G --> H[("Store KnowledgeChunk records")]
-    I["New API incident"] --> J["Build retrieval context"]
-    H --> J
-    J --> K["Send relevant context to AI"]
-    K --> L["Incident explanation & suggested fixes"]
+    A["User uploads PDF / DOCX / TXT / MD"] --> B["Validate file type & size"]
+    B --> C["Store source in Cloudflare R2"]
+    C --> D["Create document record and queue job"]
+    D --> E["Document worker downloads file"]
+    E --> F["Extract text and split into chunks"]
+    F --> G["Generate 768-dimensional Gemini embeddings"]
+    G --> H[("Store KnowledgeChunk records in MongoDB")]
 ```
 
 ---
 
 ## 🧠 Core Domain Model
 
-ApiGuard's data model is organized around ownership, projects, API monitors, monitoring history, incident lifecycle, and knowledge documents.
+ApiGuard's data model is organized around ownership, projects, API monitors, monitoring history, incident records, and knowledge documents.
 
 ```mermaid
 erDiagram
@@ -278,15 +257,15 @@ erDiagram
         string method
         string path
         number expectedStatus
-        number maxResponseMs
+        number maxResponseTime
         string state
     }
     CHECK {
         ObjectId _id
         ObjectId monitorId
         boolean passed
-        number httpStatus
-        number responseMs
+        number httpStatus "nullable for network failures"
+        number responseTime
         array failures
         date createdAt
     }
@@ -316,7 +295,7 @@ erDiagram
         string monitorId
         string source
         string text
-        array embedding
+        array embeddings
     }
 ```
 
@@ -337,12 +316,12 @@ erDiagram
 | Condition                         | Result                              |
 | --------------------------------- | ----------------------------------- |
 | New monitor                       | `pending`                           |
-| Two consecutive failed checks     | `down`                              |
-| Two consecutive successful checks | `healthy`                           |
+| Failed check                      | `down`                              |
+| Successful check                  | `healthy`                           |
 | Monitor manually paused           | `isPaused = true`                   |
-| Manual check succeeds             | Monitor becomes healthy immediately |
+| Pass/fail counter                  | Opposite counter resets to zero     |
 
-**Check history retention:** Check records use a `createdAt` TTL index so that records expire after 30 days.
+**Check history retention:** Check records use a `createdAt` TTL index and expire after 30 minutes.
 
 ---
 
@@ -352,17 +331,11 @@ Security is applied at the API boundary and throughout data access.
 
 - **Session-based authentication:** Login establishes a cookie-based authenticated session.
 - **Password protection:** Passwords are stored as hashes, never as plain text.
-- **Ownership enforcement:** The authenticated user's identity is taken from the session, never trusted from frontend-supplied `userId` values.
-- **Resource isolation:** Requests for another user's records return `404`.
-- **Sensitive-data protection:** Passwords, tokens, API keys, and stored credentials are never returned in API responses.
+- **Ownership enforcement:** Project and monitor operations use the authenticated session's user ID.
 - **Credential encryption:** Project authentication secrets are encrypted before being stored.
-- **Input validation:** Backend validation is required for incoming data.
-- **CSRF / origin protection:** Mutating requests use `X-Requested-With: APIGuard` and backend Origin checks.
-- **SSRF protection:** User-configured target URLs must block localhost and internal IP ranges; redirects must also be checked.
-- **Login throttling:** Five login attempts are allowed per 15-minute window.
-- **Manual-check throttling:** A monitor's manual check endpoint is limited to once per minute.
+- **Input validation:** Monitor and incident request parameters are validated by the API.
 
-> Production deployments should also use HTTPS, secure cookie settings, protected environment secrets, and appropriately restricted infrastructure access.
+> Rate limiting, CSRF protection, and outbound URL/SSRF controls are not implemented. Production deployments should add these controls, use HTTPS, secure cookie settings, and restrict access to infrastructure services.
 
 ---
 
@@ -372,20 +345,19 @@ Authentication can be configured at the project level and reused by its monitors
 
 | Mode           | Configuration                                                  |
 | -------------- | -------------------------------------------------------------- |
-| `none`         | No project-level authentication.                               |
-| `apiKey`       | Uses a configured header name and API key secret.              |
-| `bearerLogin`  | Calls a login endpoint and extracts a token using `tokenPath`. |
-| `sessionLogin` | Uses a login endpoint and session/cookie-based authentication. |
+| `apiKey` | Uses a configured header name and API key secret. |
+| `login`  | Calls a login endpoint and extracts a token using `tokenPath`. |
+| `session` | Uses a login endpoint and session/cookie-based authentication. |
 
-Credentials are stored in encrypted form. The configured header name supports dynamic header keys, including names such as `x-api-key`.
+Monitors can set `useAuth: false` to skip project authentication. Credentials are stored in encrypted form. The configured API-key header must be one of the supported values in the project model.
 
 ---
 
 ## 📡 API Reference
 
-**Base path:** `/api/v1`
+**Base path:** `/api`
 
-All endpoints require authentication except registration and login. JSON is used for request and response bodies, except file uploads, which use `multipart/form-data`.
+All endpoints require authentication except health, registration, and login. JSON is used for request and response bodies, except file uploads, which use `multipart/form-data`.
 
 ### Standard Response Format
 
@@ -403,10 +375,7 @@ All endpoints require authentication except registration and login. JSON is used
 ```json
 {
   "success": false,
-  "error": {
-    "code": "VALIDATION_ERROR",
-    "message": "Name is required"
-  }
+  "message": "Name is required"
 }
 ```
 
@@ -417,6 +386,7 @@ All endpoints require authentication except registration and login. JSON is used
 | `POST` | `/auth/register` | Create an account.                           |
 | `POST` | `/auth/login`    | Authenticate and establish a session cookie. |
 | `POST` | `/auth/logout`   | End the current session.                     |
+| `POST` | `/auth/change-password` | Change a password using email and current password. |
 | `GET`  | `/auth/me`       | Return the authenticated user or `401`.      |
 
 ### Projects
@@ -426,8 +396,8 @@ All endpoints require authentication except registration and login. JSON is used
 | `GET`    | `/projects`               | List the user's projects.                 |
 | `POST`   | `/projects`               | Create a project.                         |
 | `GET`    | `/projects/:id`           | Get project details.                      |
-| `PATCH`  | `/projects/:id`           | Update changed project fields.            |
-| `PATCH`  | `/projects/:id/pause`     | Pause or resume a project.                |
+| `PUT`    | `/projects/:id`           | Update project fields.                    |
+| `PATCH`  | `/projects/:id`           | Set project pause state with `isPaused`.  |
 | `POST`   | `/projects/:id/test-auth` | Test project authentication.              |
 | `DELETE` | `/projects/:id`           | Delete a project and its associated data. |
 
@@ -449,18 +419,19 @@ All endpoints require authentication except registration and login. JSON is used
 | Method | Endpoint                            | Description                                                             |
 | ------ | ----------------------------------- | ----------------------------------------------------------------------- |
 | `GET`  | `/incidents?status=open&projectId=` | List incidents with optional filters.                                   |
-| `GET`  | `/incidents/:id`                    | Get incident details, failures, AI explanation, solutions, and sources. |
+| `GET`  | `/incidents/:id`                    | Get a stored incident record.                                             |
 | `GET`  | `/dashboard/summary`                | Get total, healthy, down, paused, and open-incident counts.             |
 
-> Incidents are created and resolved by the background worker, not directly by frontend requests.
+> These are read-only endpoints. Monitor failures do not currently create or resolve incidents.
 
 ### Documents
 
 | Method   | Endpoint                         | Description                                   |
 | -------- | -------------------------------- | --------------------------------------------- |
-| `POST`   | `/documents`                     | Upload knowledge documents.                   |
-| `GET`    | `/projects/:projectId/documents` | List project documents and processing status. |
-| `DELETE` | `/documents/:id`                 | Delete a document and its associated chunks.  |
+| `POST`   | `/documents/:projectId`                 | Upload up to five files as multipart `files` fields. |
+| `GET`    | `/documents/:projectId/documents`       | Return signed download URLs for project files. |
+| `GET`    | `/documents/:projectId/:documentId/status` | Read processing state and any processing error. |
+| `DELETE` | `/documents/:projectId/:documentId`     | Delete a document and its chunks; optional `monitorId` query. |
 
 ### Request Headers
 
@@ -468,8 +439,7 @@ All endpoints require authentication except registration and login. JSON is used
 | -------------------------------- | ----------------------------------------------------------- |
 | `Content-Type: application/json` | JSON request bodies.                                        |
 | `Cookie`                         | Browser-managed authenticated session cookie.               |
-| `X-Requested-With: APIGuard`     | Required for mutating requests (`POST`, `PATCH`, `DELETE`). |
-| `Origin`                         | Checked by the backend for origin / CSRF protection.        |
+| `Origin`                         | Browser origin allowed by the configured CORS origin.       |
 
 ### HTTP Status Codes
 
@@ -477,14 +447,11 @@ All endpoints require authentication except registration and login. JSON is used
 | ------ | --------------------------------------------------- |
 | `200`  | Successful request.                                 |
 | `201`  | Resource created.                                   |
-| `202`  | File accepted; processing continues asynchronously. |
 | `400`  | Invalid input.                                      |
 | `401`  | Authentication required or invalid.                 |
-| `403`  | CSRF or origin validation failed.                   |
+| `403`  | Resource access is forbidden.                       |
 | `404`  | Resource not found or not owned by the user.        |
-| `409`  | Conflict, such as an already registered email.      |
 | `413`  | File too large.                                     |
-| `429`  | Rate limit exceeded.                                |
 | `500`  | Internal server error.                              |
 
 ---
@@ -493,11 +460,10 @@ All endpoints require authentication except registration and login. JSON is used
 
 | Rule                        | Limit                           |
 | --------------------------- | ------------------------------- |
-| Supported formats           | PDF, TXT, MD                    |
+| Supported formats           | PDF, DOCX, TXT, MD              |
 | Files per upload request    | Up to 5                         |
 | Maximum file size           | 10 MB per file                  |
-| Maximum chunks per document | 1,000                           |
-| Initial response            | `202 Accepted`                  |
+| Initial response            | `201 Created`                   |
 | Processing states           | `processing`, `ready`, `failed` |
 
 ---
@@ -505,15 +471,13 @@ All endpoints require authentication except registration and login. JSON is used
 ## ⚙️ Monitoring Behaviour
 
 - Default scheduled interval: **5 minutes**.
-- Version 1 monitors **GET endpoints only**. Authentication login calls are separate.
-- A check evaluates the expected HTTP status and configured response structure.
-- The actual response is compared with the saved response schema; the saved schema is not silently expanded from a new response.
-- Two consecutive failures move a monitor to `down`.
-- Two consecutive passes move a monitor to `healthy`.
-- A successful manual check can immediately mark the monitor healthy.
-- Manual checks are rate-limited to one request per monitor per minute.
-- A failing monitor can create an incident and trigger AI-assisted analysis and an alert email.
-- Recovery resolves the open incident and triggers a recovery email.
+- Monitors support `GET`, `POST`, `PUT`, `PATCH`, and `DELETE`.
+- The scheduler uses each monitor's `intervalMinutes`; the default is five minutes.
+- A check evaluates the expected HTTP status, maximum response time, and optional response structure.
+- Each completed check updates the monitor state and is stored in check history; pass/fail counts reset on the opposite result.
+- Paused monitors are skipped by the worker. Manual checks are not rate-limited.
+- Deleting a monitor removes its checks, incidents, scheduled job, and monitor-scoped documents.
+- Monitor failures currently do not create or resolve incidents automatically.
 
 ---
 
@@ -540,15 +504,16 @@ Example:
 
 ## 🚀 Getting Started
 
-The project specification defines the product architecture and API contract, but does not provide the final repository structure, exact package scripts, environment-variable names, or deployment configuration. Add the verified setup instructions here once those implementation details are finalized.
+This repository contains the Node.js backend only. The API server starts both BullMQ workers; no separate worker command is needed.
 
 ### Prerequisites
 
-- Node.js (use the version selected by the project)
-- npm, pnpm, or yarn (depending on the repository configuration)
+- Node.js 20 or newer
+- npm
 - MongoDB
-- RabbitMQ
-- OpenAI API credentials for AI-powered analysis
+- Redis configured with the `noeviction` max-memory policy (BullMQ warns when Redis uses an eviction policy)
+- Cloudflare R2 bucket and credentials
+- Gemini API key for document embeddings
 
 ### Installation
 
@@ -559,28 +524,35 @@ git clone YOUR_REPOSITORY_URL
 # Move into the project directory
 cd ApiGuard
 
-# Install dependencies using the package manager configured in the repository
 npm install
 ```
 
 ### Environment Variables
 
-Create the required environment file(s) based on the actual backend and frontend configuration.
+Create a `.env` file in the repository root. Do not commit real credentials.
 
 ```env
-# Add the verified variables used by your implementation.
-# Never commit real credentials or production secrets.
+PORT=3030
+NODE_ENV=development
+MONGOURI=mongodb://localhost:27017/apiguard
+REDIS_URL=redis://localhost:6379
+SESSION_SECRET=replace-with-a-long-random-secret
+FRONTEND_URL=http://localhost:5173
+CRYPTR_SECRET=replace-with-a-long-random-secret
+GEMINI_API_KEY=your-gemini-api-key
+R2_ENDPOINT=https://<account-id>.r2.cloudflarestorage.com
+R2_ACCESS_KEY_ID=your-r2-access-key
+R2_SECRET_ACCESS_KEY=your-r2-secret-key
+R2_BUCKET_NAME=your-r2-bucket
 ```
 
 ### Run Locally
 
-Add the exact development commands from the repository's `package.json` files:
-
 ```bash
-# Add verified frontend command
-# Add verified backend command
-# Add verified worker command
+npm start
 ```
+
+Run the focused test suite with `npm test`. The frontend is a separate project and is not started by this repository.
 
 ---
 
@@ -589,10 +561,9 @@ Add the exact development commands from the repository's `package.json` files:
 The following items are potential areas for future development, not claims about currently implemented functionality.
 
 - [ ] Finalize production deployment and public demo.
-- [ ] Add verified setup and environment documentation.
 - [ ] Add automated test coverage for API, worker, and incident workflows.
 - [ ] Add operational metrics and worker observability.
-- [ ] Expand monitoring methods beyond the Version 1 GET-only scope.
+- [ ] Implement automatic incident lifecycle, knowledge retrieval, and notification workflows.
 - [ ] Add team collaboration and role-based access if required.
 
 ---
@@ -603,9 +574,7 @@ The following items are potential areas for future development, not claims about
 - Keep user ownership checks server-side.
 - Keep credentials encrypted and out of API responses.
 - Separate request/response handling from background processing.
-- Keep monitoring history bounded through TTL retention.
-- Make incident transitions deterministic and traceable.
-- Keep AI output grounded in retrieved knowledge and recorded failure details.
+- Keep monitor check history bounded through TTL retention.
 - Treat user-provided URLs and uploaded files as untrusted input.
 
 ---

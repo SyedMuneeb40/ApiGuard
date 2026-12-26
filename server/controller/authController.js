@@ -3,7 +3,7 @@ import {
   loginUser,
   changePassword,
   getMe,
-} from "../service/AuthService.js";
+} from "../service/authService.js";
 import asyncHandler from "../utils/asyncHandler.js";
 import { sessionCreate, sessionDestroy } from "../utils/sessionHelper.js";
 

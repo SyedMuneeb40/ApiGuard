@@ -2,6 +2,7 @@ import express from "express";
 import {
   createDocumentController,
   deleteDocumentController,
+  getDocumentStatusController,
   getDocumentsController,
 } from "../controller/documentController.js";
 
@@ -17,6 +18,10 @@ DocumentRouter.post(
   upload.array("files", 5),
   createDocumentController,
 ); // tested
+DocumentRouter.get(
+  "/:projectId/:documentId/status",
+  getDocumentStatusController,
+);
 DocumentRouter.delete("/:projectId/:documentId", deleteDocumentController); // tested
 DocumentRouter.get("/:projectId/documents", getDocumentsController); // tested
 

@@ -9,7 +9,7 @@ import {
   pauseMonitor,
   updateMonitor,
 } from "../service/monitorService.js";
-import ApiError from "../utils/ApiError.js";
+import ApiError from "../utils/apiError.js";
 import asyncHandler from "../utils/asyncHandler.js";
 
 const createFields = new Set([
@@ -29,7 +29,9 @@ const createFields = new Set([
   "cleanUp",
   "isPaused",
 ]);
-const updateFields = new Set([...createFields].filter((field) => field !== "projectId"));
+const updateFields = new Set(
+  [...createFields].filter((field) => field !== "projectId"),
+);
 const monitorMethods = new Set(["GET", "POST", "PUT", "DELETE", "PATCH"]);
 const cleanupMethods = new Set(["DELETE", "PUT", "POST", "PATCH"]);
 const cleanupFields = new Set(["method", "path", "cleanUrl"]);
@@ -73,7 +75,10 @@ function getUserId(req) {
 function validateString(value, field, { required = false, min, max } = {}) {
   if (value === undefined && !required) return;
   if (typeof value !== "string" || (required && value.trim() === "")) {
-    throw new ApiError(400, `${field} must be a string${required ? " and is required" : ""}`);
+    throw new ApiError(
+      400,
+      `${field} must be a string${required ? " and is required" : ""}`,
+    );
   }
   if (min !== undefined && value.length < min) {
     throw new ApiError(400, `${field} must be at least ${min} characters long`);
@@ -106,7 +111,13 @@ function validateMonitorData(data, { creating = false } = {}) {
     throw new ApiError(400, "Invalid monitor method");
   }
 
-  for (const field of ["path", "encryptedHeaders", "body", "sampleResponse", "idPath"]) {
+  for (const field of [
+    "path",
+    "encryptedHeaders",
+    "body",
+    "sampleResponse",
+    "idPath",
+  ]) {
     if (data[field] !== undefined) {
       validateString(
         data[field],
@@ -121,7 +132,11 @@ function validateMonitorData(data, { creating = false } = {}) {
   if (data.isPaused !== undefined && typeof data.isPaused !== "boolean") {
     throw new ApiError(400, "isPaused must be a boolean value");
   }
-  for (const field of ["expectedStatus", "maxResponseTime", "intervalMinutes"]) {
+  for (const field of [
+    "expectedStatus",
+    "maxResponseTime",
+    "intervalMinutes",
+  ]) {
     if (data[field] !== undefined) {
       const value = data[field];
       const valid =
@@ -143,7 +158,8 @@ function validateMonitorData(data, { creating = false } = {}) {
     rejectUnknownFields(data.cleanUp, cleanupFields, "cleanUp");
     if (
       data.cleanUp.method !== undefined &&
-      (typeof data.cleanUp.method !== "string" || !cleanupMethods.has(data.cleanUp.method))
+      (typeof data.cleanUp.method !== "string" ||
+        !cleanupMethods.has(data.cleanUp.method))
     ) {
       throw new ApiError(400, "Invalid cleanUp method");
     }
@@ -158,7 +174,10 @@ function validateMonitorData(data, { creating = false } = {}) {
 function safeMonitor(monitor) {
   if (Array.isArray(monitor)) return monitor.map(safeMonitor);
   if (!monitor) return monitor;
-  const result = typeof monitor.toObject === "function" ? monitor.toObject() : { ...monitor };
+  const result =
+    typeof monitor.toObject === "function"
+      ? monitor.toObject()
+      : { ...monitor };
   delete result.encryptedHeaders;
   return result;
 }
@@ -186,7 +205,10 @@ export const getMonitors = asyncHandler(async (req, res) => {
   rejectUnknownFields(req.query, new Set(["projectId"]), "query");
   validateObjectId(req.query.projectId, "Project ID");
 
-  const monitors = await getAllMonitor({ projectId: req.query.projectId, userId });
+  const monitors = await getAllMonitor({
+    projectId: req.query.projectId,
+    userId,
+  });
   return res.status(200).json({
     success: true,
     message: "Monitors fetched successfully",
@@ -210,7 +232,10 @@ export const createNewMonitor = asyncHandler(async (req, res) => {
 export const getMonitor = asyncHandler(async (req, res) => {
   const userId = getUserId(req);
   validateObjectId(req.params.monitorId, "Monitor ID");
-  const monitor = await getMonitorById({ monitorId: req.params.monitorId, userId });
+  const monitor = await getMonitorById({
+    monitorId: req.params.monitorId,
+    userId,
+  });
   return res.status(200).json({
     success: true,
     message: "Monitor fetched successfully",
@@ -242,7 +267,10 @@ export const pauseExistingMonitor = asyncHandler(async (req, res) => {
   const userId = getUserId(req);
   validateObjectId(req.params.monitorId, "Monitor ID");
   rejectActionBody(req.body);
-  const monitor = await pauseMonitor({ monitorId: req.params.monitorId, userId });
+  const monitor = await pauseMonitor({
+    monitorId: req.params.monitorId,
+    userId,
+  });
   return res.status(200).json({
     success: true,
     message: `Monitor ${monitor.isPaused ? "paused" : "unpaused"} successfully`,
@@ -283,7 +311,10 @@ export const runMonitorCheck = asyncHandler(async (req, res) => {
   const userId = getUserId(req);
   validateObjectId(req.params.monitorId, "Monitor ID");
   rejectActionBody(req.body);
-  const result = await checkMonitor({ monitorId: req.params.monitorId, userId });
+  const result = await checkMonitor({
+    monitorId: req.params.monitorId,
+    userId,
+  });
   return res.status(200).json({
     success: true,
     message: "Monitor check completed successfully",

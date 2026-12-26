@@ -4,7 +4,7 @@ import {
   getIncidentById,
   getIncidents as fetchIncidents,
 } from "../service/incidentService.js";
-import ApiError from "../utils/ApiError.js";
+import ApiError from "../utils/apiError.js";
 import asyncHandler from "../utils/asyncHandler.js";
 
 function validateObjectId(value, label) {

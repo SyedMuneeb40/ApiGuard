@@ -53,13 +53,6 @@ function buildSafeUrl(baseUrl, loginUrl = "") {
   }
 }
 
-// Check output:
-const completeLoginUrl = buildSafeUrl(
-  "https:google.com",
-  "https:/https://google.com/api/login/ahmed",
-);
-console.log(completeLoginUrl); //
-
 export default {
   normalizeProtocol,
   buildSafeUrl,

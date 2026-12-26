@@ -3,12 +3,12 @@ import expressSession from "express-session";
 import cors from "cors";
 import helmet from "helmet";
 import mongooseStore from "connect-mongo";
-import { dbConnect } from "../ApiGuard/server/config/dbConfig.js";
-import globalErrorHandler from "../ApiGuard/server/middleware/globalErrorHanlder.js";
-import authRouter from "../ApiGuard/server/routes/authRoute.js";
-import projectRouter from "../ApiGuard/server/routes/projectRoute.js";
-import monitorRouter from "../ApiGuard/server/routes/monitorRoute.js";
-import documentRouter from "../ApiGuard/server/routes/documentRoute.js";
+import globalErrorHandler from "./server/middleware/globalErrorHanlder.js";
+import authRouter from "./server/routes/authRoute.js";
+import projectRouter from "./server/routes/projectRoute.js";
+import monitorRouter from "./server/routes/monitorRoute.js";
+import documentRouter from "./server/routes/documentRoute.js";
+import incidentRouter from "./server/routes/incidentRoute.js";
 
 const app = express();
 
@@ -16,8 +16,6 @@ app.use(express.json());
 app.use(express.urlencoded({ extended: true }));
 app.use(cors({ origin: process.env.FRONTEND_URL, credentials: true }));
 app.use(helmet());
-
-dbConnect(); // Connect to the database
 
 app.use(
   expressSession({
@@ -48,8 +46,9 @@ app.get("/api/health", (req, res) => {
 app.use("/api/auth", authRouter); // Use the authRouter for authentication routes
 app.use("/api/projects", projectRouter); // Use the projectRouter for project routes
 app.use("/api", monitorRouter); // Use the monitorRouter for monitor routes
-app.use("/api/documents", documentRouter); // Use the documentRouter for document routeso;
+app.use("/api/documents", documentRouter);
+app.use("/api", incidentRouter);
 
-app.use(globalErrorHandler); // Global error handler middleware and place it before the All routes to catch errors from all routes
+app.use(globalErrorHandler);
 
 export default app;

@@ -1,7 +1,12 @@
 import Project from "../collection/project.js";
-import ApiError from "../utils/ApiError.js";
+import Monitor from "../collection/monitor.js";
+import Check from "../collection/check.js";
+import Incident from "../collection/incident.js";
+import Document from "../collection/document.js";
+import KnowledgeChunk from "../collection/knowledgeChunk.js";
+import ApiError from "../utils/apiError.js";
 import mongoose from "mongoose";
-import dataValidation from "./AuthService.js";
+import dataValidation from "./authService.js";
 import Cryptr from "cryptr";
 import { buildSafeUrl } from "../utils/urlBuilder.js";
 import {
@@ -12,6 +17,9 @@ import {
 import axios from "axios";
 import { getJwtFromResponse } from "../utils/extractJwtFromResponse.js";
 import { buildApiKeyHeader } from "../utils/buildApiKeyHeader.js";
+import { deleteFileFromR2 } from "./cloudflareService.js";
+import monitorQueue from "../queue/monitorQueue.js";
+import { removePendingDocumentJob } from "../utils/queueJobs.js";
 
 const cryptr = new Cryptr(process.env.CRYPTR_SECRET);
 
@@ -160,7 +168,7 @@ export const updateProject = async ({ userId, projectId, data }) => {
   const project = await Project.findOneAndUpdate(
     { _id: projectId, userId },
     { $set: data },
-    { new: true, runValidators: true },
+    { returnDocument: "after", runValidators: true },
   );
 
   if (!project) {
@@ -180,7 +188,7 @@ export const changePauseStatus = async ({ isPaused, userId, projectId }) => {
   const project = await Project.findOneAndUpdate(
     { _id: projectId, userId },
     { $set: { isPaused } },
-    { new: true, runValidators: true },
+    { returnDocument: "after", runValidators: true },
   );
 
   if (!project) {
@@ -210,9 +218,6 @@ export const testAuthentication = async ({ userId, projectId }) => {
     const decryptSecret = encryptedSecret.map((e) => cryptr.decrypt(e));
 
     const completeLoginUrl = buildSafeUrl(baseUrl, loginUrl);
-
-    console.log("Complete Login URL:", completeLoginUrl); //Api for checking login URL for test
-    // You can now use completeLoginUrl to make a request and test the authentication
 
     const response = await axios.post(
       completeLoginUrl,
@@ -345,17 +350,45 @@ export const deleteProject = async (userId, projectId) => {
     throw new ApiError(400, "Invalid User ID");
   }
 
-  const project = await Project.findOneAndDelete({
+  const project = await Project.findOne({
     _id: projectId,
     userId,
-  });
+  }).select("_id");
 
   if (!project) {
     throw new ApiError(404, "Project not found or user unauthorized");
   }
 
+  const [monitors, documents] = await Promise.all([
+    Monitor.find({ projectId: project._id, userId }).select("_id"),
+    Document.find({ projectId: project._id }).select("_id cloudflareFileKey"),
+  ]);
+  const monitorIds = monitors.map((monitor) => monitor._id);
+  const documentIds = documents.map((document) => document._id);
+
+  for (const document of documents) {
+    await removePendingDocumentJob(document._id);
+  }
+  for (const document of documents) {
+    if (document.cloudflareFileKey) {
+      await deleteFileFromR2(document.cloudflareFileKey);
+    }
+  }
+  for (const monitor of monitors) {
+    await monitorQueue.removeJobScheduler(monitor._id.toString());
+  }
+
+  await Promise.all([
+    Check.deleteMany({ monitorId: { $in: monitorIds } }),
+    Incident.deleteMany({ monitorId: { $in: monitorIds } }),
+    KnowledgeChunk.deleteMany({ documentId: { $in: documentIds } }),
+  ]);
+  await Document.deleteMany({ projectId: project._id });
+  await Monitor.deleteMany({ projectId: project._id, userId });
+  await Project.deleteOne({ _id: project._id, userId });
+
   return {
     success: true,
-    message: "Project deleted successfully",
+    message: "Project and associated resources deleted successfully",
   };
 };
