@@ -11,6 +11,7 @@ import {
 import ApiError from "../utils/apiError.js";
 import asyncHandler from "../utils/asyncHandler.js";
 import mongoose from "mongoose";
+import { buildLoginProjectData } from "../utils/buildLoginProjectData.js";
 
 const authTypes = ["login", "apiKey", "session"];
 
@@ -61,23 +62,32 @@ export const createNewProject = asyncHandler(async (req, res) => {
   }
 
   if (auth === "login") {
-    const { loginUrl, usernameField, passwordField, tokenPath } = req.body;
+    const {
+      loginUrl,
+      usernameField,
+      passwordField,
+      usernameKey,
+      passwordKey,
+      tokenPath,
+    } = req.body;
     dataValidationController(loginUrl);
     dataValidationController(usernameField);
     dataValidationController(passwordField);
+    dataValidationController(usernameKey);
+    dataValidationController(passwordKey);
     dataValidationController(tokenPath);
 
-    const credentials = [usernameField, passwordField];
-
-    const projectData = {
+    const projectData = buildLoginProjectData({
       userId,
       baseUrl,
       name,
-      auth,
       loginUrl,
+      usernameField,
+      passwordField,
+      usernameKey,
+      passwordKey,
       tokenPath,
-      encryptedSecret: credentials,
-    };
+    });
 
     const project = await createProject({ userId, data: projectData });
 

@@ -11,6 +11,7 @@ import {
 } from "../controller/monitorController.js";
 import authenticated from "../middleware/authentication.js";
 import ApiError from "../utils/apiError.js";
+import { monitorCheckRateLimiter } from "../middleware/rateLimiters.js";
 
 const monitorRouter = express.Router();
 
@@ -61,7 +62,12 @@ monitorRouter.get(
   monitorIdFromPath,
   getChecksForMonitor,
 ); // tested
-monitorRouter.post("/monitors/:id/check", monitorIdFromPath, runMonitorCheck); // tested
+monitorRouter.post(
+  "/monitors/:id/check",
+  monitorIdFromPath,
+  monitorCheckRateLimiter,
+  runMonitorCheck,
+); // tested
 monitorRouter.get("/monitors/:id", monitorIdFromPath, getMonitor); // tested
 monitorRouter.patch(
   "/monitors/:id/pause",
