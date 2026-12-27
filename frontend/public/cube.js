@@ -27,4 +27,11 @@ g.globalCompositeOperation='source-over';g.globalAlpha=1}
 function size(){const d=Math.min(devicePixelRatio||1,1.5);W=innerWidth;H=innerHeight;c.width=W*d;c.height=H*d;g.setTransform(d,0,0,d,0,0);if(still)draw(0)}
 addEventListener('resize',size);size();
 addEventListener('pointermove',e=>{mx=e.clientX/W-.5;my=e.clientY/H-.5});
-if(still)addEventListener('hashchange',()=>draw(0));else(function loop(ms=0){draw(ms);requestAnimationFrame(loop)})()})();
+if(still)addEventListener('hashchange',()=>draw(0));
+else{
+let frame;
+function loop(ms=0){if(document.hidden)return;draw(ms);frame=requestAnimationFrame(loop)}
+loop();
+document.addEventListener('visibilitychange',()=>{if(document.hidden)cancelAnimationFrame(frame);else loop()});
+}
+})();

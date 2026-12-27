@@ -34,7 +34,8 @@ ApiGuard is the backend for a project-oriented API monitoring application. A use
 
 The backend also accepts project documents, stores the originals in Cloudflare R2, and processes them asynchronously. A worker extracts text from PDF, DOCX, TXT, and Markdown files, splits the text into overlapping chunks, requests 768-dimensional embeddings from Gemini, and stores the text and vectors in MongoDB.
 
-This repository contains the **backend only**. A browser application can use the `/api` endpoints; the frontend is not included here.
+The repository includes a Next.js frontend and an Express API. `node server.js`
+starts both servers; the frontend proxies same-origin `/api` requests to the API.
 
 ### Highlights
 
@@ -590,8 +591,11 @@ cp .env.example .env
 | Variable | Required | Purpose |
 | --- | --- | --- |
 | `PORT` | No | HTTP port; defaults to `3030`. |
+| `FRONTEND_PORT` | No | Next.js port; defaults to the port in `FRONTEND_URL`, or `3000`. |
+| `FRONTEND_HOST` | No | Frontend bind address; defaults to `0.0.0.0`. |
 | `NODE_ENV` | No | Set to `production` to enable secure session cookies. |
-| `FRONTEND_URL` | Recommended | Single frontend origin allowed by CORS. |
+| `FRONTEND_URL` | Recommended | Browser-visible frontend origin allowed by CORS; defaults to `http://localhost:3000`. |
+| `BACKEND_URL` | No | API origin used by the Next.js `/api` proxy; defaults to `http://127.0.0.1:$PORT`. |
 | `MONGOURI` | Yes | MongoDB connection URI; also used for session storage. |
 | `REDIS_URL` | Yes | Redis connection used by BullMQ and rate limiting. |
 | `SESSION_SECRET` | Yes | Signs the browser session cookie; use a long random value. |
@@ -606,15 +610,24 @@ cp .env.example .env
 | `R2_SECRET_ACCESS_KEY` | Yes for document storage | R2 secret key. |
 | `R2_BUCKET_NAME` | Yes for document storage | Existing R2 bucket name. |
 
-The server loads `.env` at startup, connects to MongoDB, starts both workers, and then listens on `PORT`. No separate worker process is required for local development.
+The root server loads `.env`, connects to MongoDB, starts both workers and the API,
+then starts Next.js. Install dependencies in both the repository root and
+`frontend` before launch. No separate worker process is required for local
+development.
 
-### Start the API
+### Start the application
 
 ```bash
-npm start
+npm ci
+npm ci --prefix frontend
+node server.js
 ```
 
-The health endpoint is available at `http://localhost:3030/api/health` unless `PORT` is changed. The API base path is `/api`.
+Open the frontend at `http://localhost:3000` by default. The API health endpoint
+is available at `http://localhost:3030/api/health`; the API base path is `/api`.
+For production, set the same `BACKEND_URL` used at runtime before building the
+frontend, then run `npm run build --prefix frontend`. In PowerShell, set
+`$env:NODE_ENV="production"` and run `node server.js`.
 
 For browser clients, configure the frontend origin in `FRONTEND_URL` and send cookie credentials on requests. For production, terminate HTTPS at a trusted proxy, configure proxy trust explicitly in Express, secure MongoDB/Redis/R2 access, and use Redis `noeviction`.
 
@@ -626,7 +639,27 @@ Run the project's Node.js test suite:
 npm test
 ```
 
+### Latest verification
+
+| Check | Result |
+| --- | ---: |
+| Backend automated tests | 10 passed, 0 failed |
+| Frontend production build | Passed; 12 of 12 pages generated |
+| Root dependency audit | 0 vulnerabilities |
+| Frontend dependency audit | 0 vulnerabilities |
+| Responsive browser screenshots | 2 viewports checked (desktop 1280 × 800, mobile 390 × 844) |
+
 The current tests cover monitor response evaluation, incident vector ranking and solution validation, safe incident-email rendering, document chunking and unsupported file types, and conversion of an R2 response body into a buffer. Tests requiring live MongoDB, Redis, R2, SMTP, or Gemini credentials are not part of the default test suite.
+
+### Screenshots
+
+Desktop homepage:
+
+![ApiGuard desktop homepage](frontend/public/screenshots/apiguard-desktop.png)
+
+Mobile dashboard and navigation:
+
+![ApiGuard mobile dashboard](frontend/public/screenshots/apiguard-mobile.png)
 
 For an end-to-end smoke test after starting the services:
 

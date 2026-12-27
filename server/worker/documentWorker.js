@@ -44,3 +44,5 @@ documentWorker.on("completed", (job) => {
 documentWorker.on("failed", (job, err) => {
   console.error(`Job with ID ${job.id} has failed with error: ${err.message}`);
 });
+
+export default documentWorker;
