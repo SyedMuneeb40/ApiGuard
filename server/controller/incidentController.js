@@ -3,6 +3,8 @@ import {
   getDashboardSummary as fetchDashboardSummary,
   getIncidentById,
   getIncidents as fetchIncidents,
+  updateIncidentStatus as changeIncidentStatus,
+  deleteIncident as removeIncident,
 } from "../service/incidentService.js";
 import ApiError from "../utils/apiError.js";
 import asyncHandler from "../utils/asyncHandler.js";
@@ -20,7 +22,7 @@ function validateObjectId(value, label) {
 
 export const getIncidents = asyncHandler(async (req, res) => {
   const userId = validateObjectId(req.session?.userId, "User ID");
-  const allowedQueryFields = new Set(["status", "projectId"]);
+  const allowedQueryFields = new Set(["status", "projectId", "monitorId"]);
   const unexpectedField = Object.keys(req.query).find(
     (field) => !allowedQueryFields.has(field),
   );
@@ -40,10 +42,15 @@ export const getIncidents = asyncHandler(async (req, res) => {
     req.query.projectId === undefined
       ? undefined
       : validateObjectId(req.query.projectId, "Project ID");
+  const monitorId =
+    req.query.monitorId === undefined
+      ? undefined
+      : validateObjectId(req.query.monitorId, "Monitor ID");
   const incidents = await fetchIncidents({
     userId,
     status: req.query.status,
     projectId,
+    monitorId,
   });
 
   return res.status(200).json({
@@ -62,6 +69,40 @@ export const getIncident = asyncHandler(async (req, res) => {
     success: true,
     message: "Incident fetched successfully",
     data: incident,
+  });
+});
+
+export const updateIncident = asyncHandler(async (req, res) => {
+  const userId = validateObjectId(req.session?.userId, "User ID");
+  const incidentId = validateObjectId(req.params.id, "Incident ID");
+  if (
+    !req.body ||
+    typeof req.body !== "object" ||
+    Array.isArray(req.body) ||
+    Object.keys(req.body).length !== 1 ||
+    !["resolved", "ignored", "open"].includes(req.body.status)
+  ) {
+    throw new ApiError(400, "status must be open, resolved, or ignored");
+  }
+  const incident = await changeIncidentStatus({
+    incidentId,
+    userId,
+    status: req.body.status,
+  });
+  return res.status(200).json({
+    success: true,
+    message: "Incident updated successfully",
+    data: incident,
+  });
+});
+
+export const deleteIncident = asyncHandler(async (req, res) => {
+  const userId = validateObjectId(req.session?.userId, "User ID");
+  const incidentId = validateObjectId(req.params.id, "Incident ID");
+  await removeIncident({ incidentId, userId });
+  return res.status(200).json({
+    success: true,
+    message: "Incident deleted successfully",
   });
 });
 

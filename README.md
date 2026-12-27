@@ -44,7 +44,9 @@ This repository contains the **backend only**. A browser application can use the
 - Configurable project authentication modes: API key, login/token, and session/cookie.
 - Session-based user authentication and Redis-backed API rate limits.
 - Asynchronous document processing with job retries and observable document status.
-- Dashboard summary and read-only incident endpoints.
+- Dashboard summary and owner-scoped incident management.
+- Automatic incident creation, recovery resolution, and Gemini document-grounded remediation.
+- Owner email alerts for new incidents, with recorded delivery state and retries after failures.
 
 ## Use cases
 
@@ -181,6 +183,14 @@ sequenceDiagram
     Target-->>Worker: HTTP response or network error
     Worker->>Worker: Compare status, latency, and response shape
     Worker->>DB: Save check, state, counters, and lastCheckedAt
+    alt Check failed
+        Worker->>DB: Create or update one open incident for the monitor
+        Worker->>Gemini: Embed failure and rank project/monitor document chunks
+        Worker->>Gemini: Generate diagnosis and remediation from relevant sources
+        Worker->>DB: Save solution, cited document/chunk, or analysis error
+    else Check passes after an incident
+        Worker->>DB: Resolve the open incident
+    end
     User->>API: Read monitor or check history
     API->>DB: Fetch user-owned data
     API-->>User: Current state and retained history
@@ -189,7 +199,10 @@ sequenceDiagram
 - A monitor defaults to a five-minute interval and is enqueued for an initial check when created.
 - Changing its interval updates the recurring schedule and enqueues a check.
 - Pausing marks the monitor as paused; the worker skips it. Resuming enqueues a new check.
-- A check stores its HTTP status when available, response time, pass/fail result, and failure details.
+- Every performed check stores its owning user and project, HTTP status when available, response time, pass/fail result, and failure details.
+- The first failure opens one incident for the monitor. Repeated failures refresh it; a later successful check resolves it. Each new incident receives a Gemini solution.
+- ApiGuard emails the project owner's account address once per incident. Failed SMTP delivery is recorded on the incident and retried on later failing checks; repeated failures do not send duplicate alerts after successful delivery.
+- Incident analysis embeds the failure and ranks ready document chunks belonging to the same project (monitor-specific and project-wide documents). Gemini 3.8 Flash receives only the best matches; the incident stores cited document names, chunk IDs, similarity scores, and excerpts. If analysis fails, the incident remains available with `aiStatus: "failed"` and an `aiError`.
 - Pass and fail counters track consecutive outcomes: the opposite counter resets after each result.
 - Check records expire after **30 minutes** through a MongoDB TTL index.
 - Optional cleanup settings can make a follow-up request to the target after a check. Configure this carefully; it can mutate target data.
@@ -270,6 +283,8 @@ erDiagram
     }
     CHECK {
         ObjectId id
+        ObjectId userId
+        ObjectId projectId
         ObjectId monitorId
         boolean passed
         number httpStatus
@@ -278,9 +293,15 @@ erDiagram
     }
     INCIDENT {
         ObjectId id
+        ObjectId userId
+        ObjectId projectId
         ObjectId monitorId
+        ObjectId checkId
         string status
         array failures
+        string aiExplanation
+        array aiSolution
+        array aiSource
     }
     DOCUMENT {
         ObjectId id
@@ -302,8 +323,8 @@ erDiagram
 | `User` | Account credentials and role. Passwords are persisted as bcrypt hashes. |
 | `Project` | User-owned API grouping, base URL, pause state, and authentication-mode data. |
 | `Monitor` | Request configuration, expected response, schedule, current state, and consecutive result counters. |
-| `Check` | One monitor execution and its outcome. Records expire after 30 minutes. |
-| `Incident` | Incident status and failure details. The API currently exposes this data read-only. |
+| `Check` | One monitor execution, outcome, and owning user/project. Records expire after 30 minutes. |
+| `Incident` | One open incident per monitor, lifecycle status, failure details, AI solution/source chunks, and email delivery status. |
 | `Document` | R2 object metadata and the `processing`, `ready`, or `failed` processing state. |
 | `KnowledgeChunk` | Extracted document text and its 768-dimensional embedding array. |
 
@@ -432,11 +453,13 @@ Successful upload responses return document records immediately; processing cont
 
 | Method | Endpoint | Description |
 | --- | --- | --- |
-| `GET` | `/incidents?status=open&projectId=:projectId` | List incidents with optional `status` (`open`, `resolved`, or `ignored`) and project filters. |
+| `GET` | `/incidents?status=open&projectId=:projectId&monitorId=:monitorId` | List incidents with optional status, project, and monitor filters. |
 | `GET` | `/incidents/:id` | Read one incident owned by the signed-in user. |
+| `PATCH` | `/incidents/:id` | Set incident status to `open`, `resolved`, or `ignored`. |
+| `DELETE` | `/incidents/:id` | Delete one incident owned by the signed-in user. |
 | `GET` | `/dashboard/summary` | Count total, healthy, down, paused monitors, and open incidents. |
 
-These routes are read-only. There are no incident creation, resolution, notification, or AI-analysis endpoints in the current backend. Monitor failures do not automatically create incidents.
+Incidents are created automatically by a failed check, not by a client request. Repeated failures update the open incident; a successful check resolves it. The API returns the generated explanation, ordered solution steps, `aiStatus`, and cited source chunks. Analysis failures are explicitly recorded in `aiError` and do not discard the incident or check.
 
 ### Request and response examples
 
@@ -573,7 +596,11 @@ cp .env.example .env
 | `REDIS_URL` | Yes | Redis connection used by BullMQ and rate limiting. |
 | `SESSION_SECRET` | Yes | Signs the browser session cookie; use a long random value. |
 | `CRYPTR_SECRET` | Yes | Encrypts project authentication secrets. Keep stable to decrypt existing credentials. |
-| `GEMINI_API_KEY` | Yes for document processing | Gemini API key used to generate embeddings. |
+| `GEMINI_API_KEY` | Yes for document processing and incident solutions | Gemini API key used for embeddings and Gemini 3.8 Flash incident analysis. |
+| `EMAIL_HOST` | Yes for incident email alerts | SMTP server hostname; Gmail uses `smtp.gmail.com`. |
+| `EMAIL_PORT` | Yes for incident email alerts | SMTP port; `465` uses TLS, other ports use STARTTLS. |
+| `USER_GMAIL` | Yes for incident email alerts | Authenticated sender address. |
+| `APP_PASSWORD` | Yes for incident email alerts | SMTP app password; for Gmail, use an app password rather than the account password. |
 | `R2_ENDPOINT` | Yes for document storage | Cloudflare account R2 endpoint. |
 | `R2_ACCESS_KEY_ID` | Yes for document storage | R2 access key. |
 | `R2_SECRET_ACCESS_KEY` | Yes for document storage | R2 secret key. |
@@ -599,14 +626,14 @@ Run the project's Node.js test suite:
 npm test
 ```
 
-The current tests cover monitor response evaluation, document chunking and unsupported file types, and conversion of an R2 response body into a buffer. Tests requiring live MongoDB, Redis, R2, or Gemini credentials are not part of the default test suite.
+The current tests cover monitor response evaluation, incident vector ranking and solution validation, safe incident-email rendering, document chunking and unsupported file types, and conversion of an R2 response body into a buffer. Tests requiring live MongoDB, Redis, R2, SMTP, or Gemini credentials are not part of the default test suite.
 
 For an end-to-end smoke test after starting the services:
 
 1. Request `GET /api/health`.
 2. Register and log in; retain the returned `sid` cookie.
 3. Create a project and an unauthenticated monitor for a test endpoint you control.
-4. Read the monitor and its check history.
+4. Read the monitor and its check history. If a check fails, read `/api/incidents?monitorId=:monitorId` and verify its solution and `aiSource`; after a later successful check, verify the incident is resolved.
 5. Upload a small supported document and poll its status until `ready` or `failed`.
 6. Delete the test monitor/project and confirm their associated resources are removed.
 
@@ -644,15 +671,14 @@ Only monitor systems you own or are authorized to test. Use synthetic data and d
 - Recurring and manual monitor checks with result history.
 - R2 document upload, download URL generation, deletion, and asynchronous processing.
 - Gemini embedding generation and MongoDB chunk persistence.
-- Read-only incident and dashboard-summary APIs.
+- Incident read, update, and delete APIs scoped to the signed-in owner, plus dashboard summary.
+- Automatic monitor incident lifecycle and document-grounded Gemini remediation.
 - Redis-backed global and route-specific rate limits.
 
 ### Not currently implemented
 
 - Frontend application.
-- Automatic incident creation or resolution from monitor outcomes.
-- Incident notifications, email delivery, or AI incident analysis.
-- Semantic search or retrieval over stored document embeddings.
+- Push notifications or email delivery for new incidents.
 - Dedicated outbound SSRF/network policy and CSRF protection.
 - Production deployment manifests or infrastructure provisioning.
 
