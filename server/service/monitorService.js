@@ -6,6 +6,7 @@ import KnowledgeChunk from "../collection/knowledgeChunk.js";
 import ApiError from "../utils/apiError.js";
 import Check from "../collection/check.js";
 import Incident from "../collection/incident.js";
+import { recordMonitorOutcome } from "./incidentService.js";
 import { buildSafeUrl } from "../utils/urlBuilder.js";
 import axios from "axios";
 import Cryptr from "cryptr";
@@ -302,6 +303,7 @@ export const getMonitorChecks = async ({
 export const checkMonitor = async ({ monitorId, userId }) => {
   const checkStartedAt = Date.now();
   let monitorFound = false;
+  let checkedMonitor;
   let checkRecorded = false;
   let checkHttpStatus = null;
   let checkResponseTime = 0;
@@ -321,6 +323,7 @@ export const checkMonitor = async ({ monitorId, userId }) => {
       throw new ApiError(403, "Unauthorised access to this monitor");
     }
     monitorFound = true;
+    checkedMonitor = monitor;
     // Perform the actual check on the monitor
     const project = await verifyProjectUser({
       projectId: monitor.projectId,
@@ -793,7 +796,9 @@ export const checkMonitor = async ({ monitorId, userId }) => {
 
     monitor.lastCheckedAt = new Date();
     const passed = monitor.state === "healthy";
-    await Check.create({
+    const check = await Check.create({
+      userId: monitor.userId,
+      projectId: monitor.projectId,
       monitorId: monitor._id,
       passed,
       httpStatus: checkHttpStatus,
@@ -801,6 +806,7 @@ export const checkMonitor = async ({ monitorId, userId }) => {
       failures: checkFailures,
     });
     checkRecorded = true;
+    await recordMonitorOutcome({ monitor, check, passed });
     monitor.passCount = passed ? (monitor.passCount || 0) + 1 : 0;
     monitor.failCount = passed ? 0 : (monitor.failCount || 0) + 1;
     await monitor.save();
@@ -809,7 +815,9 @@ export const checkMonitor = async ({ monitorId, userId }) => {
     if (monitorFound && !checkRecorded) {
       const failureMessage = error.message || "Monitor check failed.";
       const failures = [...checkFailures, failureMessage];
-      await Check.create({
+      const check = await Check.create({
+        userId: checkedMonitor.userId,
+        projectId: checkedMonitor.projectId,
         monitorId,
         passed: false,
         httpStatus: checkHttpStatus,
@@ -822,6 +830,11 @@ export const checkMonitor = async ({ monitorId, userId }) => {
         lastCheckedAt: new Date(),
         $inc: { failCount: 1 },
         $set: { passCount: 0 },
+      });
+      await recordMonitorOutcome({
+        monitor: checkedMonitor,
+        check,
+        passed: false,
       });
     }
     throw error instanceof ApiError ? error : new ApiError(500, error.message);

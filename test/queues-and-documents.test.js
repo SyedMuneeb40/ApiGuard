@@ -11,6 +11,14 @@ const { createChunksFromTempFile } = await import(
 const { getMonitorCheckFailures } = await import(
   "../server/utils/monitorCheck.js"
 );
+const {
+  cosineSimilarity,
+  rankRelevantChunks,
+  parseIncidentSolution,
+} = await import("../server/utils/incidentAnalysis.js");
+const { buildIncidentEmail } = await import(
+  "../server/service/emailService.js"
+);
 const streamToBuffer = (await import("../server/utils/streamToBuffer.js"))
   .default;
 const { buildLoginProjectData } = await import(
@@ -18,6 +26,8 @@ const { buildLoginProjectData } = await import(
 );
 const mongoose = (await import("mongoose")).default;
 const { loginAuth } = await import("../server/collection/discriminatorModels.js");
+const Check = (await import("../server/collection/check.js")).default;
+const Incident = (await import("../server/collection/incident.js")).default;
 
 const tempDirectory = await fs.mkdtemp(path.join(os.tmpdir(), "apiguard-test-"));
 after(async () => {
@@ -58,6 +68,130 @@ test("monitor check reports every failed condition", () => {
   assert.match(failures[0], /Expected status 200, received 503/);
   assert.match(failures[1], /exceeded 20ms/);
   assert.match(failures[2], /schema/);
+});
+
+test("incident knowledge search ranks only sufficiently similar chunks", () => {
+  const chunks = [
+    { text: "same direction", embeddings: [1, 0] },
+    { text: "close direction", embeddings: [0.8, 0.6] },
+    { text: "unrelated", embeddings: [0, 1] },
+    { text: "invalid dimension", embeddings: [1, 0, 0] },
+  ];
+
+  assert.equal(cosineSimilarity([1, 0], [1, 0]), 1);
+  assert.equal(cosineSimilarity([1, 0], [0, 1]), 0);
+  assert.deepEqual(
+    rankRelevantChunks({
+      queryEmbedding: [1, 0],
+      chunks,
+      minimumSimilarity: 0.25,
+    }).map(({ chunk }) => chunk.text),
+    ["same direction", "close direction"],
+  );
+});
+
+test("incident solution parsing validates actionable output and citations", () => {
+  assert.deepEqual(
+    parseIncidentSolution(
+      JSON.stringify({
+        explanation: "The API returned an unexpected status.",
+        solution: ["Check the service health and its upstream dependency."],
+        sourceReferences: ["S1", "S1"],
+      }),
+    ),
+    {
+      explanation: "The API returned an unexpected status.",
+      solution: ["Check the service health and its upstream dependency."],
+      sourceReferences: ["S1"],
+    },
+  );
+  assert.throws(
+    () =>
+      parseIncidentSolution(
+        '{"explanation":"Failure","solution":[],"sourceReferences":[]}',
+      ),
+    /incomplete incident solution/,
+  );
+  assert.throws(
+    () => parseIncidentSolution("not json"),
+    /invalid incident solution format/,
+  );
+});
+
+test("incident email renders actionable text and safely escapes dynamic HTML", () => {
+  const message = buildIncidentEmail({
+    incident: {
+      httpStatus: 503,
+      createdAt: new Date("2026-01-02T03:04:05.000Z"),
+      failures: ["<service> returned 503"],
+      aiSolution: ["Restart the API worker."],
+      aiSource: [{ fileName: "operations & recovery.md" }],
+    },
+    monitor: {
+      name: "<img src=x onerror=alert(1)>",
+      method: "GET",
+      path: "/health?token=private",
+    },
+    projectName: "Payments <prod>",
+  });
+
+  assert.match(message.subject, /API down/);
+  assert.match(message.html, /&lt;img src=x onerror=alert\(1\)&gt;/);
+  assert.match(message.html, /Payments &lt;prod&gt;/);
+  assert.match(message.html, /operations &amp; recovery\.md/);
+  assert.doesNotMatch(message.html, /token=private|<img src=x/);
+  assert.match(message.text, /HTTP 503/);
+  assert.match(message.text, /Restart the API worker\./);
+  assert.match(message.text, /operations & recovery\.md/);
+});
+
+test("check and incident records preserve ownership and network-failure status", async () => {
+  const userId = new mongoose.Types.ObjectId();
+  const projectId = new mongoose.Types.ObjectId();
+  const monitorId = new mongoose.Types.ObjectId();
+  const checkId = new mongoose.Types.ObjectId();
+  const documentId = new mongoose.Types.ObjectId();
+  const chunkId = new mongoose.Types.ObjectId();
+
+  await assert.doesNotReject(
+    new Check({
+      userId,
+      projectId,
+      monitorId,
+      passed: false,
+      httpStatus: null,
+      responseTime: 25,
+      failures: ["Connection refused"],
+    }).validate(),
+  );
+  await assert.doesNotReject(
+    new Incident({
+      userId,
+      projectId,
+      monitorId,
+      checkId,
+      status: "open",
+      httpStatus: null,
+      aiSource: [
+        {
+          documentId,
+          chunkId,
+          fileName: "operations.md",
+          similarity: 0.91,
+          excerpt: "Restart the API worker.",
+        },
+      ],
+    }).validate(),
+  );
+  const incident = new Incident({
+    userId,
+    projectId,
+    monitorId,
+    checkId,
+    status: "open",
+  });
+  assert.equal(incident.alertStatus, "pending");
+  await assert.doesNotReject(incident.validate());
 });
 
 test("text document chunking splits long text into bounded chunks", async () => {

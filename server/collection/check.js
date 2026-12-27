@@ -2,6 +2,16 @@ import mongoose from "mongoose";
 
 const checkSchema = new mongoose.Schema(
   {
+    userId: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "User",
+      required: true,
+    },
+    projectId: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "Project",
+      required: true,
+    },
     monitorId: {
       type: mongoose.Schema.Types.ObjectId,
       ref: "Monitor",
@@ -41,7 +51,7 @@ const checkSchema = new mongoose.Schema(
   },
 );
 
-checkSchema.index({ monitorId: 1, createdAt: -1 });
+checkSchema.index({ userId: 1, projectId: 1, monitorId: 1, createdAt: -1 });
 checkSchema.index({ createdAt: 1 }, { expireAfterSeconds: 30 * 60 }); // Expire after 30 minutes
 
 const Check = mongoose.model("Check", checkSchema);
