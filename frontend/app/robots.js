@@ -1,2 +1,8 @@
-const u=process.env.NEXT_PUBLIC_SITE_URL||'http://localhost:3000';
-export default function robots(){return {rules:{userAgent:'*',allow:'/'},sitemap:u+'/sitemap.xml'}}
+import { siteUrl } from "../lib/site";
+
+export default function robots() {
+  return {
+    rules: { userAgent: "*", allow: "/", disallow: ["/api/", "/dashboard/"] },
+    sitemap: `${siteUrl}/sitemap.xml`,
+  };
+}
